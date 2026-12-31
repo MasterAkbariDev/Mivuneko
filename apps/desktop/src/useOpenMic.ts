@@ -185,7 +185,10 @@ export function useOpenMic(
             chunks.push(frame);
             total += frame.length;
           }
-          if (!transcribing && now - lastSnapshot >= 6000) {
+          const partialInterval = prefs.current.sttEngine.startsWith("tinyasr:")
+            ? 1800
+            : 6000;
+          if (!transcribing && now - lastSnapshot >= partialInterval) {
             lastSnapshot = now;
             transcribing = true;
             const frames = chunks.slice(),

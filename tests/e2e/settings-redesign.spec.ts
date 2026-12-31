@@ -30,6 +30,16 @@ test.beforeEach(async ({ page }) => {
         if (command === "voice_engines")
           return [
             {
+              id: "tinyasr:en-fa",
+              label: "TinyASR · English + Persian",
+              family: "TinyASR · Telegram",
+              sizeMb: 35,
+              speed: "Ultra-fast",
+              accuracy: "High, EN/FA + context",
+              detail: "Compact pure-Rust INT4 model with VAD and context hints",
+              installed,
+            },
+            {
               id: "whisper:base.en",
               label: "Whisper base.en",
               family: "Whisper",
@@ -37,7 +47,7 @@ test.beforeEach(async ({ page }) => {
               speed: "Fast",
               accuracy: "English",
               detail: "Local English recognition",
-              installed,
+              installed: false,
             },
             {
               id: "parakeet:tdt-0.6b-v2",
@@ -126,13 +136,15 @@ test("model download configures recognition and selected microphone is released"
 }) => {
   await page.goto("/?view=chat&tab=Settings");
   await expect(
-    page.getByRole("button", { name: "Set up speech recognition · 148 MB" }),
+    page.getByRole("button", {
+      name: "Set up TinyASR speech recognition · 35 MB",
+    }),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: "Set up speech recognition · 148 MB" })
+    .getByRole("button", { name: "Set up TinyASR speech recognition · 35 MB" })
     .click();
   await expect(
-    page.getByRole("radio", { name: "Whisper base.en" }),
+    page.getByRole("radio", { name: "TinyASR · English + Persian" }),
   ).toBeChecked();
   await page.getByLabel("Microphone", { exact: true }).selectOption("usb-mic");
   await page
@@ -845,7 +857,7 @@ test("speech-engine selectors stay compact instead of inheriting text-field dime
     .getByRole("button", { name: "Voice & input", exact: true })
     .click();
   const radios = page.locator(".engine input[type=radio]");
-  await expect(radios).toHaveCount(3);
+  await expect(radios).toHaveCount(4);
   for (const radio of await radios.all()) {
     const r = await radio.boundingBox();
     expect(r!.width).toBe(18);

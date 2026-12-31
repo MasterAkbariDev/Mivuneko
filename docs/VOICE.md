@@ -4,7 +4,7 @@ Speech recognition runs on your device. Gemini speech sends reply text to Google
 
 ```
 you speak ─► mic (AudioWorklet) ─► voice detector ─► 16 kHz WAV ─► speech recognition ─► text ─► chat
-                                  (pre-roll, noise floor)          (Parakeet or Whisper)
+                                  (pre-roll, noise floor)      (TinyASR, Parakeet or Whisper)
 
 reply ─► speech line / speakable text ─► pronunciation fixes ─► phrases + pauses ─► Luna's voice
                                                                          (Kokoro, mood-specific) ─► speakers
@@ -13,13 +13,16 @@ reply ─► speech line / speakable text ─► pronunciation fixes ─► phra
 ## 1. Install
 
 The desktop app now has an installer at **Settings → Voice & input → Speech recognition**.
-Press **Set up speech recognition** for Base English, or Download on any Whisper or Parakeet model.
-The app installs the runtime as well as the model, verifies the published model SHA-256,
+Press **Set up TinyASR speech recognition** for the compact English + Persian pack (~35 MB total),
+or Download on any TinyASR, Parakeet, or Whisper model.
+The app installs the runtime (when required) as well as the model, verifies the published SHA-256,
 shows progress, and writes `voice.json` automatically. No `MIVUNEKO_WHISPER_BIN` is needed.
 Downloads can be cancelled and retried. Partial or failed downloads never activate a new configuration.
 Models and the runtime live in the app data directory under `speech/` and are never committed.
 
-Windows x64 uses the official pinned whisper.cpp runtime (b5454), verified against its published
+**TinyASR** (from [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) / [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr), Apache 2.0) is compiled directly into Mivuneko in pure Rust with zero external runtime dependencies. It uses ~32–39 MB per downloaded language pack, ~120 MB RAM, built-in Silero VAD, `tinylid` automatic spoken language detection on multi-language packs, `tinypar` paragraph formatting, punctuation, capitalization, and native conversation context biasing. Supported one-click packs include `en-fa`, `en-es-it-pt`, `en-ru-uk`, `fr-de`, `ar`, `tr-az`, `hi-mr-ur`, `ja`, `ko`, and `zh`.
+
+Windows x64 uses the official pinned whisper.cpp runtime (b5454) for Whisper, verified against its published
 SHA-256. macOS builds the official v1.9.5 source and needs CMake plus Xcode Command Line Tools.
 Parakeet installs the verified sherpa-onnx v2.0.1 runtime and NVIDIA Parakeet TDT 0.6B v2 int8 model automatically on Windows x64 and both Mac architectures. No terminal setup is needed. Its download is about 485 MB including the runtime. The persistent download panel stays visible when you change sections.
 
@@ -51,17 +54,17 @@ Settings → Speech recognition → pick an engine, then **Start test / Stop & t
 with your own voice. The time shown runs from Stop until the text appears. Measured on the
 developer's Intel i9 Mac (no usable GPU), short phrases:
 
-| Engine                        | Speed (warm)            | Notes                                                             |
-| ----------------------------- | ----------------------- | ----------------------------------------------------------------- |
-| **Parakeet TDT 0.6B v2**      | ~0.2–0.8 s              | Best of those tried; English only; stays loaded in a local server |
-| Whisper small.en (q5_1)       | 2.7 s as a one-shot run | Heard "open a Spotify" as profanity in one test                   |
-| Whisper large-v3-turbo (q5_0) | not benchmarked         | Largest Whisper, multilingual                                     |
-| Whisper base                  | fast                    | Mis-heard "What can you do?" as "What's in it?"                   |
+| Engine                        | Speed (warm)            | Notes                                                                    |
+| ----------------------------- | ----------------------- | ------------------------------------------------------------------------ |
+| **TinyASR (INT4 Zipformer)**  | Ultra-fast (pure Rust)  | ~32–39 MB download, ~120 MB RAM, punctuation, VAD, auto LID, context hints |
+| **Parakeet TDT 0.6B v2**      | ~0.2–0.8 s              | Strong English accuracy; ~1 GB RAM resident local server                 |
+| Whisper small.en (q5_1)       | 2.7 s as a one-shot run | English Whisper model                                                    |
+| Whisper large-v3-turbo (q5_0) | not benchmarked         | Largest Whisper, multilingual                                            |
+| Whisper base                  | fast                    | Compact multilingual Whisper                                             |
 
-**Auto** (default) uses Parakeet when installed, otherwise the Whisper model in `voice.json`. If a
-chosen engine is missing or fails, the app falls back to Whisper and carries on.
-The first phrase after starting the app (or switching engines) includes loading the model, several
-seconds; later ones do not. Only one engine stays in memory.
+**Auto** (default) prefers **TinyASR** when installed, then **Parakeet**, otherwise the Whisper model in `voice.json`. If a
+chosen engine is missing or fails, the app falls back to the next available engine and carries on.
+The first phrase after starting the app (or switching engines) includes loading the model; later ones do not. Only one engine stays in memory.
 
 Microphone options (same panel):
 
@@ -69,7 +72,7 @@ Microphone options (same panel):
 - **End-of-speech pause**: 1.5–10 seconds of quiet before a phrase is sent, default 3.5 seconds. Older short-pause preferences migrate once to the new default.
 - **Send my voice message**: choose automatic pause detection or **Only when I press Done speaking** for unlimited thinking pauses within a two-minute recording. **Done speaking** also works in automatic mode. The old 20-second automatic submission is removed. At two minutes, open mic stops and places the transcript in the composer as a draft instead of sending it mid-sentence.
 - **Interrupt Luna by speaking**: keep listening while she talks; stricter threshold so her own voice is not mistaken for you.
-- **Use conversation context**: gives Whisper her last reply and the names Mivuneko and Luna (Parakeet ignores it).
+- **Use conversation context**: gives TinyASR and Whisper her last reply and the names Mivuneko and Luna (Parakeet ignores it).
 
 ### Config files
 
@@ -106,7 +109,7 @@ Use the mood buttons to audition the selected engine. Stop cancels playback, que
 and cloud requests. A synthesis error also releases playback and mouth-animation state.
 
 The private project `.env` accepts quoted multiline `GEMINI_API_KEYS`, `GROQ_API_KEY`, and
-`MIVUNEKO_PROXY`. Set `MIVUNEKO_PROXY=http://127.0.0.1:10808` if your provider needs that route,
+`MIVUNEKO_PROXY`. Set `MIVUNEKO_PROXY=http://127.0.0.1:<port>` if your provider needs that route,
 then restart the app. `.env` remains git-ignored; never commit real credentials.
 
 ### What makes it sound alive

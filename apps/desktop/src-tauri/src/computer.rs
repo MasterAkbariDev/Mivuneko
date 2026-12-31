@@ -1385,13 +1385,13 @@ mod tests {
     }
     #[test]
     fn folder_opening_is_distinct_from_files_and_supports_terminal_evidence() {
-        let task = r#"open vscode for me on a new directory of "J:/Projects/JSPractice""#;
+        let task = r#"open vscode for me on a new directory of "C:/Projects/sample-app""#;
         assert!(vscode_folder_request(task));
         assert!(!vscode_folder_request(
-            "open vscode and write a game in J:/Projects/test"
+            "open vscode and write a game in C:/Projects/test"
         ));
         assert!(!vscode_folder_request(
-            "explain how to open vscode in J:/Projects/test"
+            "explain how to open vscode in C:/Projects/test"
         ));
         assert!(!vscode_folder_request("open vscode"));
         assert!(completion_gap(
@@ -1452,7 +1452,7 @@ mod task_preparation_tests {
     fn scoped_app_launch_cannot_discard_a_project_argument() {
         let intent =
             json!({"operation":"launch","appQuery":"Example Editor","scopeReference":"explicit"});
-        assert!(scoped_launch(&intent, "J:/project", &json!({})));
+        assert!(scoped_launch(&intent, "C:/project", &json!({})));
         assert!(!scoped_launch(&intent, "", &json!({})));
         assert!(scoped_launch(
             &json!({"operation":"launch","scopeReference":"current"}),
@@ -1461,7 +1461,7 @@ mod task_preparation_tests {
         ));
         assert!(!scoped_launch(
             &json!({"operation":"question"}),
-            "J:/project",
+            "C:/project",
             &json!({})
         ));
     }
@@ -1469,7 +1469,7 @@ mod task_preparation_tests {
     fn preparation_cannot_invent_scopes_or_observations() {
         let windows = json!({"windows":[{"id":"real","title":"Observed editor"}]});
         let mut s = selection("workspace");
-        s["workspace"] = json!("J:/unobserved");
+        s["workspace"] = json!("C:/unobserved");
         assert!(prepare_task_result("write a file", &json!({}), &s, &windows, &[]).is_err());
         s = selection("inspect");
         s["windowIds"] = json!(["invented"]);
@@ -1508,9 +1508,9 @@ mod task_preparation_tests {
     #[test]
     fn unrelated_browsing_does_not_keep_the_previous_active_file_scope() {
         let context =
-            json!({"workspace":"J:/previous","windowId":"old","facts":["Saved an earlier file"]});
+            json!({"workspace":"C:/previous","windowId":"old","facts":["Saved an earlier file"]});
         let mut s = selection("browser");
-        s["workspace"] = json!("J:/previous");
+        s["workspace"] = json!("C:/previous");
         s["query"] = json!("Ada Lovelace biography");
         s["url"] = json!("");
         s["browser"] = json!("default");
@@ -1520,7 +1520,7 @@ mod task_preparation_tests {
             &context,
             &s,
             &json!({"windows":[]}),
-            &["J:/previous".to_string()],
+            &["C:/previous".to_string()],
         )
         .unwrap();
         assert_eq!(result["context"]["workspace"], "");

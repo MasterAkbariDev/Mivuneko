@@ -1,20 +1,15 @@
 # Mivuneko
 
-Latest on `codex/macos-pet-voice`: in-app speech-recognition downloads, microphone selection
-and level checks, patient turn-taking, configurable app shortcuts, refreshed settings, and
-restored bundled/imported 3D VRM companions alongside 2D artwork.
-See [Settings and 3D](docs/SETTINGS_AND_3D.md) and [Voice setup](docs/VOICE.md).
+A pet-first desktop companion built with Tauri 2, React, and Rust. Your companion lives on your screen with 2D, 2.5D, and 3D VRM avatars, 25 expressive moods and live gestures, local and cloud conversation backends, fast on-device speech recognition (**Telegram TinyASR**, **Parakeet**, and **Whisper**), character speech synthesis (**Kokoro**, **Gemini TTS**, optional **Qwen3-TTS**), and reviewed computer workflows.
 
-A pet-first desktop companion built with Tauri 2, React and Rust. The character lives on your screen; a discreet menu opens chat **beneath the model**. The utility app contains conversations, activity, permissions and settings. Windows and macOS are native targets; the cloud browser preview is offline.
-
-This revision includes Gemini text chat, microphone transcription and generated speech, concurrent multi-key rotation, HTTP/SOCKS proxy support, and four expressive 2D companions. Hermes remains available as a local backend. Native hardware and real provider calls still require your local test pass.
+See [Settings and 3D](docs/SETTINGS_AND_3D.md), [Voice setup](docs/VOICE.md), [Characters](docs/CHARACTERS.md), and [Local models and computer control](docs/LOCAL_MODELS_AND_COMPUTER.md).
 
 ## Windows quick start
 
 Install Node 22.18+, Rust stable MSVC, Visual Studio Build Tools with **Desktop development with C++ / MSVC / Windows SDK**, and WebView2. Restart the terminal after installing tools. If `link.exe` is missing, the C++ toolchain is not installed or discoverable; VS Code alone is insufficient.
 
 ```powershell
-cd J:\Projects\mivuneko
+cd <repo-dir>
 npm ci
 npm run doctor
 npm run desktop
@@ -99,4 +94,4 @@ Select **Open mic + replies** in Characters, then press **Start open mic** in Co
 
 Luna's 2D character has individual expression frames and separate walking, running and sitting artwork, with timed cross-fades and motion. It is animated 2D artwork, not a generated video. Local macOS voices are selected per character; macOS may substitute a default voice if a requested voice is not installed.
 
-Voice and recognition are configured in **Settings → Voice & input**. Whisper and Parakeet have in-app download buttons with persistent progress. Gemini speech streams audio as it is generated. **Characters** contains 2D artwork, the licensed VRoid character Haru, VRM import, effects and companion behavior. See [settings and characters](docs/SETTINGS_AND_3D.md).
+Voice and recognition are configured in **Settings → Voice & input**. **TinyASR** (Telegram's fast pure-Rust INT4 Zipformer with built-in Silero VAD, language ID, punctuation, and context biasing), **Parakeet**, and **Whisper** all have one-click in-app download buttons with verified SHA-256 checksums and persistent progress. Gemini speech streams audio as it is generated. **Characters** contains 2D artwork, 2.5D depth illustrations, the licensed VRoid character Haru, VRM import, effects, live gestures, and companion behavior. See [settings and characters](docs/SETTINGS_AND_3D.md).

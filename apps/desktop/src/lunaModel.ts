@@ -289,5 +289,8 @@ export function lunaPose(
 
   if (mood === "concerned") return "sad";
   if (mood === "error") return "angry";
+  if (mood === "bored") return "idle";
+  if (mood === "nervous" || mood === "embarrassed") return "shy";
+  if (mood === "relieved") return "happy";
   return mood;
 }

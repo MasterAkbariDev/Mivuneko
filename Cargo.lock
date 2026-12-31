@@ -667,6 +667,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tinyasr",
  "tungstenite",
 ]
 
@@ -2067,6 +2068,7 @@ dependencies = [
  "bzip2",
  "cc",
  "desktop-core",
+ "flate2",
  "gemini-client",
  "os-broker",
  "reqwest 0.12.28",
@@ -3945,6 +3947,10 @@ dependencies = [
  "num-conv",
  "time-core",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
 
 [[package]]
 name = "tinystr"

@@ -85,6 +85,14 @@ test("speech recognition options are validated and bounded", () => {
   assert.equal(defaults.bargeIn, true);
   assert.equal(defaults.sttContext, true);
   assert.equal(
+    parsePreferences({ sttEngine: "tinyasr:en-fa" }).sttEngine,
+    "tinyasr:en-fa",
+  );
+  assert.equal(
+    parsePreferences({ sttEngine: "tinyasr:en-es-it-pt" }).sttEngine,
+    "tinyasr:en-es-it-pt",
+  );
+  assert.equal(
     parsePreferences({ sttEngine: "parakeet:tdt-0.6b-v2" }).sttEngine,
     "parakeet:tdt-0.6b-v2",
   );

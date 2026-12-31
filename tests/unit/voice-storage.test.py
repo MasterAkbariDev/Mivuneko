@@ -110,6 +110,20 @@ class StorageTests(unittest.TestCase):
         self.assertFalse((old / "speech/models").exists())
         self.assertEqual((voices / "custom.bin").read_bytes(), b"profile")
 
+    def test_speech_cleanup_keeps_active_tinyasr_and_cleans_obsolete_candidate(self):
+        versions = self.app / "speech/versions"
+        active, old = versions / "tiny-active", versions / "tiny-old"
+        for candidate in [active, old]:
+            storage.atomic_json(candidate / ".mivuneko-component.json", {"owner": "mivuneko-speech-v1", "id": candidate.name})
+            (candidate / "speech/tinyasr").mkdir(parents=True)
+            (candidate / "speech/tinyasr/en-fa.tzf").write_bytes(b"model")
+            (candidate / "speech/tinyasr/en-fa.tzf.gz").write_bytes(b"archive")
+        storage.atomic_json(self.app / "voice.json", {"tinyasrModels": {"en-fa": {"model": str(active / "speech/tinyasr/en-fa.tzf")}}})
+        with patch.object(storage, "verify"):
+            storage.cleanup(self.app, self.config, "worker")
+        self.assertTrue((active / "speech/tinyasr/en-fa.tzf").exists())
+        self.assertFalse((old / "speech/tinyasr").exists())
+
     def test_reused_model_keeps_model_but_reclaims_old_environment(self):
         old = self.version("old")
         (old / "model").mkdir()

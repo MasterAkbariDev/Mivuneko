@@ -209,9 +209,10 @@ export function CharacterStudio({
                 "determined",
                 "joking",
                 "teasing",
-                ...(p.renderer !== "2d"
-                  ? ["bored", "nervous", "relieved", "embarrassed"]
-                  : []),
+                "bored",
+                "nervous",
+                "relieved",
+                "embarrassed",
               ].map((expression) => (
                 <button
                   key={expression}

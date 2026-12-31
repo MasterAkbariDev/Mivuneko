@@ -100,17 +100,18 @@ export function SpeechSettings() {
           <div className="setup-callout">
             <strong>Let’s set up your voice</strong>
             <p>
-              Base English is a good first choice. For multilingual
-              conversations, choose Base or Large v3 Turbo.
+              TinyASR English + Persian is fast, tiny (~35 MB), and runs
+              entirely on your CPU with auto language detection and context
+              hints. Pick any other language pack below whenever you like.
             </p>
             <button
               className="primary"
               disabled={!!installing}
-              onClick={() => void install("whisper:base.en")}
+              onClick={() => void install("tinyasr:en-fa")}
             >
               {installing
                 ? "Setting up…"
-                : "Set up speech recognition · 148 MB"}
+                : "Set up TinyASR speech recognition · 35 MB"}
             </button>
           </div>
         )}
@@ -130,9 +131,8 @@ export function SpeechSettings() {
             <span className="engine-body">
               <b>Auto — recommended</b>
               <small>
-                Selects the best installed recognition engine. Parakeet is
-                preferred for English; Whisper remains available for
-                multilingual conversations.
+                Selects the fastest installed engine: TinyASR first (ultra-fast,
+                ~120 MB RAM, context hints), then Parakeet, then Whisper.
               </small>
             </span>
           </label>
@@ -320,8 +320,8 @@ export function SpeechSettings() {
           />
         </label>
         <p className="hint">
-          Gives Whisper her last reply plus the names Mivuneko and Luna as a
-          hint. Parakeet ignores it.
+          Gives TinyASR and Whisper her last reply plus the names Mivuneko and
+          Luna as a hint. Parakeet ignores it.
         </p>
       </section>
     </>

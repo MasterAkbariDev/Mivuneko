@@ -38,9 +38,7 @@ test("voice storage shows usage, sends the install location and confirms model r
   await expect(
     page.getByText("Runtime 12.70 GB", { exact: false }),
   ).toBeVisible();
-  await page
-    .getByLabel("Local runtime install location")
-    .fill("K:/Mivuneko/Voice");
+  await page.getByLabel("Local runtime install location").fill("C:/Work/Voice");
   await page
     .getByRole("button", { name: "Update local runtime", exact: true })
     .click();
@@ -53,7 +51,7 @@ test("voice storage shows usage, sends the install location and confirms model r
             .at(-1)?.args.storageRoot,
       ),
     )
-    .toBe("K:/Mivuneko/Voice");
+    .toBe("C:/Work/Voice");
   await page
     .getByRole("button", { name: "Clean verified downloads & old versions" })
     .click();

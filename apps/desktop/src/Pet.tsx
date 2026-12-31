@@ -338,6 +338,10 @@ export function Pet() {
       persistBudget();
     }
   }, [session.at]);
+  const patTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
+    patCooldown = useRef(0),
+    patIndex = useRef(0);
+  useEffect(() => () => clearTimeout(patTimer.current), []);
   useEffect(() => {
     if (
       ![
@@ -348,6 +352,19 @@ export function Pet() {
         "angry",
         "sad",
         "surprised",
+        "crying",
+        "shy",
+        "love",
+        "excited",
+        "teasing",
+        "joking",
+        "wink",
+        "proud",
+        "determined",
+        "bored",
+        "nervous",
+        "relieved",
+        "embarrassed",
       ].includes(session.mood)
     )
       return;
@@ -601,7 +618,32 @@ export function Pet() {
         tabIndex={0}
         role="group"
         aria-label="Mivuneko character. Double-click for quick chat. Right-click for pet controls."
-        onDoubleClick={() => setChatSignal((v) => v + 1)}
+        onClick={(e) => {
+          if (
+            prefs.petEdit ||
+            dragging ||
+            prefs.petMode === "sleep" ||
+            prefs.focus ||
+            !hitsModel(root.current, e.clientX, e.clientY)
+          )
+            return;
+          clearTimeout(patTimer.current);
+          if (e.detail !== 1) return;
+          patTimer.current = setTimeout(() => {
+            const now = Date.now();
+            if (now < patCooldown.current) return;
+            patCooldown.current = now + 1800;
+            const reactions: Mood[] = ["happy", "love", "shy", "wink"];
+            const next = reactions[patIndex.current++ % reactions.length];
+            setOverride(next);
+            clearTimeout(patTimer.current);
+            patTimer.current = setTimeout(() => setOverride(null), 2600);
+          }, 260);
+        }}
+        onDoubleClick={() => {
+          clearTimeout(patTimer.current);
+          setChatSignal((v) => v + 1);
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           setMenuSignal((v) => v + 1);

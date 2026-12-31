@@ -62,6 +62,7 @@ fn publish_pet_state(
         "confused",
         "concerned",
         "celebrating",
+        "dancing",
         "angry",
         "sad",
         "surprised",
@@ -75,6 +76,10 @@ fn publish_pet_state(
         "wink",
         "proud",
         "determined",
+        "bored",
+        "nervous",
+        "relieved",
+        "embarrassed",
         "error",
     ]
     .contains(&event.mood.as_str())
@@ -89,6 +94,7 @@ fn publish_pet_state(
                 "confused",
                 "concerned",
                 "celebrating",
+                "dancing",
                 "angry",
                 "sad",
                 "surprised",
@@ -102,6 +108,10 @@ fn publish_pet_state(
                 "wink",
                 "proud",
                 "determined",
+                "bored",
+                "nervous",
+                "relieved",
+                "embarrassed",
                 "error",
             ]
             .contains(&emotion.as_str())
@@ -620,15 +630,125 @@ struct EngineSpec {
 }
 const ENGINES: &[EngineSpec] = &[
     EngineSpec {
+        id: "tinyasr:en-fa",
+        label: "TinyASR · English + Persian",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 35,
+        speed: "Ultra-fast",
+        accuracy: "High, EN/FA + context",
+        detail: "Built-in pure-Rust INT4 Zipformer (~120 MB RAM) with auto language detection, punctuation, Silero VAD, and conversation context biasing. No extra runtime needed.",
+        install: "One-click download in Settings (~35 MB).",
+    },
+    EngineSpec {
+        id: "tinyasr:en-es-it-pt",
+        label: "TinyASR · English + ES / IT / PT",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 37,
+        speed: "Ultra-fast",
+        accuracy: "High, multilingual + context",
+        detail: "Compact on-device INT4 model for English, Spanish, Italian, and Portuguese with automatic language detection, punctuation, and context biasing.",
+        install: "One-click download in Settings (~37 MB).",
+    },
+    EngineSpec {
+        id: "tinyasr:en-ru-uk",
+        label: "TinyASR · English + RU / UK",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 38,
+        speed: "Ultra-fast",
+        accuracy: "High, multilingual + context",
+        detail: "Compact on-device INT4 model for English, Russian, and Ukrainian with automatic language detection, punctuation, and context biasing.",
+        install: "One-click download in Settings (~38 MB).",
+    },
+    EngineSpec {
+        id: "tinyasr:fr-de",
+        label: "TinyASR · French + German",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 37,
+        speed: "Ultra-fast",
+        accuracy: "High, FR/DE + context",
+        detail: "Compact on-device INT4 model for French and German with automatic language detection, punctuation, and context biasing.",
+        install: "One-click download in Settings (~37 MB).",
+    },
+    EngineSpec {
+        id: "tinyasr:ar",
+        label: "TinyASR · Arabic",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 32,
+        speed: "Ultra-fast",
+        accuracy: "High, Arabic + context",
+        detail: "Compact on-device INT4 Arabic model with punctuation, built-in Silero VAD, and context biasing.",
+        install: "One-click download in Settings (~32 MB).",
+    },
+    EngineSpec {
+        id: "tinyasr:tr-az",
+        label: "TinyASR · Turkish + Azerbaijani",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 36,
+        speed: "Ultra-fast",
+        accuracy: "High, TR/AZ + context",
+        detail: "Compact on-device INT4 model for Turkish and Azerbaijani with automatic language detection, punctuation, and context biasing.",
+        install: "One-click download in Settings (~36 MB).",
+    },
+    EngineSpec {
+        id: "tinyasr:hi-mr-ur",
+        label: "TinyASR · Hindi + Marathi + Urdu",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 37,
+        speed: "Ultra-fast",
+        accuracy: "High, HI/MR/UR + context",
+        detail: "Compact on-device INT4 model for Hindi, Marathi, and Urdu with automatic language detection, punctuation, and context biasing.",
+        install: "One-click download in Settings (~37 MB).",
+    },
+    EngineSpec {
+        id: "tinyasr:ja",
+        label: "TinyASR · Japanese",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 39,
+        speed: "Ultra-fast",
+        accuracy: "High, Japanese + context",
+        detail: "Compact on-device INT4 Japanese model with punctuation, built-in Silero VAD, and context biasing.",
+        install: "One-click download in Settings (~39 MB).",
+    },
+    EngineSpec {
+        id: "tinyasr:ko",
+        label: "TinyASR · Korean",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 39,
+        speed: "Ultra-fast",
+        accuracy: "High, Korean + context",
+        detail: "Compact on-device INT4 Korean model with punctuation, built-in Silero VAD, and context biasing.",
+        install: "One-click download in Settings (~39 MB).",
+    },
+    EngineSpec {
+        id: "tinyasr:zh",
+        label: "TinyASR · Chinese (Mandarin)",
+        family: "TinyASR · Telegram",
+        file: "",
+        size_mb: 38,
+        speed: "Ultra-fast",
+        accuracy: "High, Chinese + context",
+        detail: "Compact on-device INT4 Mandarin Chinese model with punctuation, built-in Silero VAD, and context biasing.",
+        install: "One-click download in Settings (~38 MB).",
+    },
+    EngineSpec {
         id: "parakeet:tdt-0.6b-v2",
         label: "Parakeet TDT 0.6B v2",
         family: "Parakeet · sherpa-onnx",
         file: "",
         size_mb: 503,
-        speed: "Fastest",
-        accuracy: "Best",
-        detail: "English recognition with a resident local server. Requires the separate sherpa-onnx runtime. Download a Whisper model below for the simplest setup.",
-        install: "Needs .local/sherpa (runtime + model, ~503 MB).",
+        speed: "Very fast",
+        accuracy: "Best English",
+        detail: "English recognition via a resident local sherpa-onnx server (~1 GB RAM). Downloads automatically in one click.",
+        install: "One-click download in Settings (~503 MB).",
     },
     EngineSpec {
         id: "whisper:large-v3-turbo-q5_0",
@@ -725,8 +845,42 @@ fn sherpa_install(
         },
     )
 }
-// voice.json (written by setup-voice) plus MIVUNEKO_WHISPER_* overrides. `engine` is a
-// registry id from Settings; "auto" or unknown ids use the configured whisper model.
+fn tinyasr_install(
+    voice: &serde_json::Value,
+    pack: Option<&str>,
+) -> Option<desktop_core::TinyAsrConfig> {
+    let entry = match pack {
+        Some(id) => voice["tinyasrModels"].get(id).or_else(|| {
+            (voice["tinyasr"]["pack"].as_str() == Some(id)).then_some(&voice["tinyasr"])
+        }),
+        None => Some(&voice["tinyasr"]),
+    }?;
+    let model = entry["model"]
+        .as_str()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file())?;
+    let vad = entry["vad"]
+        .as_str()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file())?;
+    let lid = entry["lid"]
+        .as_str()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file());
+    let para = entry["para"]
+        .as_str()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file());
+    Some(desktop_core::TinyAsrConfig {
+        model,
+        vad,
+        lid,
+        para,
+        language: None,
+    })
+}
+// voice.json (written by setup-voice / installer) plus MIVUNEKO_WHISPER_* overrides. `engine`
+// is a registry id from Settings; "auto" prefers TinyASR, then Parakeet, then Whisper.
 fn whisper_config(
     app: &tauri::AppHandle,
     engine: Option<&str>,
@@ -748,20 +902,26 @@ fn whisper_config(
         .parent()
         .map(std::path::Path::to_path_buf)
         .unwrap_or_default();
+    let mut tinyasr = None;
     let mut sherpa = None;
-    // "auto" (or nothing chosen) prefers Parakeet when it is installed.
+    // "auto" (or nothing chosen) prefers TinyASR, then Parakeet, then Whisper.
     if matches!(engine, None | Some("auto") | Some("")) {
-        sherpa = sherpa_install(&voice_config, &models_dir);
+        tinyasr = tinyasr_install(&voice_config, None);
+        if tinyasr.is_none() {
+            sherpa = sherpa_install(&voice_config, &models_dir);
+        }
     }
     if let Some(spec) = engine.and_then(|id| ENGINES.iter().find(|e| e.id == id)) {
-        if spec.family.starts_with("Parakeet") {
+        if let Some(pack) = spec.id.strip_prefix("tinyasr:") {
+            tinyasr = tinyasr_install(&voice_config, Some(pack));
+        } else if spec.family.starts_with("Parakeet") {
             sherpa = sherpa_install(&voice_config, &models_dir);
         } else if models_dir.join(spec.file).is_file() {
             model = models_dir.join(spec.file);
         }
     }
     // Without an explicit server, use a whisper-server built next to whisper-cli.
-    if sherpa.is_none() && (!binary.is_file() || !model.is_file()) {
+    if tinyasr.is_none() && sherpa.is_none() && (!binary.is_file() || !model.is_file()) {
         return Err("Speech recognition is not ready. Open Settings → Voice & input and download a speech model.".into());
     }
     let server = path("MIVUNEKO_WHISPER_SERVER", "server").or_else(|| {
@@ -785,6 +945,7 @@ fn whisper_config(
         vad_model: path("MIVUNEKO_WHISPER_VAD", "vadModel"),
         language,
         sherpa,
+        tinyasr,
     })
 }
 #[tauri::command]
@@ -840,7 +1001,9 @@ fn voice_engines(app: tauri::AppHandle) -> Vec<EngineInfo> {
             accuracy: e.accuracy,
             detail: e.detail,
             install: e.install,
-            installed: if e.family.starts_with("Parakeet") {
+            installed: if let Some(pack) = e.id.strip_prefix("tinyasr:") {
+                tinyasr_install(&voice, Some(pack)).is_some()
+            } else if e.family.starts_with("Parakeet") {
                 sherpa_install(&voice, &models_dir).is_some()
             } else {
                 e.id.strip_prefix("whisper:")

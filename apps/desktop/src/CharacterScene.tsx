@@ -84,6 +84,34 @@ function effectTexture(kind: string) {
     ctx.beginPath();
     ctx.arc(64, 99, 6, 0, Math.PI * 2);
     ctx.fill();
+  } else if (kind === "bored") {
+    ctx.fillStyle = "#b7b9cc";
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(30 + i * 34, 68, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === "nervous") {
+    ctx.fillStyle = "#7dd3fc";
+    ctx.beginPath();
+    ctx.moveTo(64, 18);
+    ctx.bezierCurveTo(32, 62, 34, 102, 64, 104);
+    ctx.bezierCurveTo(94, 102, 96, 62, 64, 18);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.beginPath();
+    ctx.arc(54, 72, 6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === "relieved") {
+    ctx.strokeStyle = "#a7f3d0";
+    ctx.lineWidth = 8;
+    for (let i = 0; i < 3; i++) {
+      const y = 38 + i * 26;
+      ctx.beginPath();
+      ctx.moveTo(22, y);
+      ctx.bezierCurveTo(48, y - 14, 72, y + 14, 104, y - 2);
+      ctx.stroke();
+    }
   } else {
     ctx.beginPath();
     ctx.moveTo(64, 8);
@@ -167,6 +195,9 @@ export function CharacterScene({
         "question",
         "blush",
         "sleep",
+        "bored",
+        "nervous",
+        "relieved",
       ].map((kind) => [kind, effectTexture(kind)]),
     );
     const effectMaterial = new THREE.SpriteMaterial({
@@ -341,10 +372,15 @@ export function CharacterScene({
         const head = vrm.humanoid.getNormalizedBoneNode("head");
         if (head) {
           head.getWorldPosition(headPosition);
+          // Subtle idle micro-saccades keep the gaze feeling attentive even when still.
+          const saccadeX = quiet
+            ? 0
+            : Math.sin(phase * 0.43) * 0.045 + Math.sin(phase * 1.17) * 0.015;
+          const saccadeY = quiet ? 0 : Math.cos(phase * 0.37) * 0.03;
           gaze.position.lerp(
             new THREE.Vector3(
-              headPosition.x + (quiet ? 0 : pointer.x * 0.65),
-              headPosition.y + (quiet ? 0 : pointer.y * 0.4),
+              headPosition.x + (quiet ? 0 : pointer.x * 0.65) + saccadeX,
+              headPosition.y + (quiet ? 0 : pointer.y * 0.4) + saccadeY,
               headPosition.z + 2,
             ),
             0.08,

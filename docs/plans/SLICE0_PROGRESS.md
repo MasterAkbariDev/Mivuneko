@@ -26,7 +26,7 @@
 | PoC 1 / PoC 13 — streaming-format A/B | done (stage 6) — format B wins; PoC 13 no measurable effect |
 | Device probe | **deferred** — cut line → Slice 3 (per plan) |
 
-## Environment notes (dev machine: Intel i9-8950HK Mac, macOS 15.4)
+## Environment notes (baseline macOS x86_64 machine)
 
 - `npm ci` had not been re-run after the last merge (missing `@fontsource-variable/inter`). Re-run from the lockfile; no dependency changes.
 - Playwright 1.62.1 needs `chromium_headless_shell-1234`. Installed with `npx playwright install chromium --only-shell`.

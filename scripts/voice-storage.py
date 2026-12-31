@@ -59,7 +59,7 @@ def old_speech_paths(app):
             # Never remove a voices/ directory, even in an obsolete installation.
             for relative in ["speech/kokoro/runtime", "speech/kokoro/x-kokoro-multi-lang-v1_0",
                              "speech/parakeet/runtime", "speech/parakeet/models",
-                             "speech/runtime", "speech/models"]:
+                             "speech/tinyasr", "speech/runtime", "speech/models"]:
                 path = candidate / relative
                 if path.is_dir():
                     yield path
@@ -70,6 +70,11 @@ def old_speech_paths(app):
                 for path in [archive, archive.with_suffix(".part")]:
                     if path.is_file():
                         yield path
+            tinyasr_dir = candidate / "speech/tinyasr"
+            if tinyasr_dir.is_dir():
+                for archive in tinyasr_dir.glob("*.gz*"):
+                    if archive.is_file() and (archive.name.endswith(".gz") or archive.name.endswith(".part")):
+                        yield archive
         except (OSError, ValueError):
             continue
 

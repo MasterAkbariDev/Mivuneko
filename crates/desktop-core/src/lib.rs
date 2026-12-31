@@ -18,6 +18,23 @@ pub struct WhisperConfig {
     pub language: String,
     /// Set when the selected engine is Parakeet (sherpa-onnx); whisper stays the fallback.
     pub sherpa: Option<SherpaConfig>,
+    /// Set when the selected engine is Telegram TinyASR; Parakeet/whisper stay fallbacks.
+    pub tinyasr: Option<TinyAsrConfig>,
+}
+/// A Telegram TinyASR INT4 model plus Silero VAD and optional language-id / paragraph models.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TinyAsrConfig {
+    pub model: PathBuf,
+    pub vad: PathBuf,
+    pub lid: Option<PathBuf>,
+    pub para: Option<PathBuf>,
+    /// Optional explicit language code (e.g. `"en"`, `"fa"`); None lets tinylid choose for multi-language packs.
+    pub language: Option<String>,
+}
+struct TinyAsrLoaded {
+    config: TinyAsrConfig,
+    models: tinyasr::Models,
+    lid: Option<tinyasr::lid::Model>,
 }
 /// A sherpa-onnx offline websocket server plus the NeMo transducer model it serves.
 #[derive(Clone)]
@@ -53,6 +70,7 @@ struct TtsResident {
 pub struct VoiceWorker {
     generation: AtomicU64,
     resident: Mutex<Option<Resident>>,
+    tinyasr: Mutex<Option<TinyAsrLoaded>>,
     tts: Mutex<Option<TtsResident>>,
 }
 impl Drop for VoiceWorker {
@@ -74,15 +92,22 @@ impl VoiceWorker {
     pub fn ticket(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
     }
-    /// Stops the resident whisper-server (app exit).
+    /// Stops the resident whisper-server, Parakeet server, and loaded TinyASR models.
     pub fn shutdown(&self) {
+        self.shutdown_stt();
+        self.shutdown_tts();
+    }
+    /// Stops only speech-recognition servers and frees loaded TinyASR weights.
+    pub fn shutdown_stt(&self) {
         if let Ok(mut slot) = self.resident.lock() {
             if let Some(mut r) = slot.take() {
                 let _ = r.child.kill();
                 let _ = r.child.wait();
             }
         }
-        self.shutdown_tts();
+        if let Ok(mut slot) = self.tinyasr.lock() {
+            *slot = None;
+        }
     }
     /// Stops only the Kokoro worker.
     pub fn shutdown_tts(&self) {
@@ -254,6 +279,9 @@ impl VoiceWorker {
             .as_ref()
             .filter(|s| s.is_absolute() && s.is_file())
             .ok_or("No whisper-server configured")?;
+        if let Ok(mut tiny) = self.tinyasr.lock() {
+            *tiny = None;
+        }
         let mut slot = self
             .resident
             .lock()
@@ -338,6 +366,9 @@ impl VoiceWorker {
     fn ensure_sherpa(&self, sherpa: &SherpaConfig, ticket: u64) -> Result<u16, String> {
         if !sherpa.server.is_file() || !sherpa.model_dir.is_dir() {
             return Err("Parakeet is not installed".into());
+        }
+        if let Ok(mut tiny) = self.tinyasr.lock() {
+            *tiny = None;
         }
         let mut slot = self
             .resident
@@ -626,9 +657,121 @@ impl VoiceWorker {
         self.run(command, Duration::from_secs(60), ticket)?;
         read_bounded(&output, 12 * 1024 * 1024)
     }
-    /// Transcribes 16 kHz mono WAV. Uses the resident whisper-server when configured and
-    /// falls back to a one-shot whisper-cli run. `context` (last assistant message) biases
-    /// whisper towards names and topics in the conversation.
+    fn transcribe_tinyasr(
+        &self,
+        wav: &[u8],
+        cfg: &TinyAsrConfig,
+        context: &str,
+        ticket: u64,
+    ) -> Result<String, String> {
+        if !cfg.model.is_file() || !cfg.vad.is_file() {
+            return Err("TinyASR model files are missing".into());
+        }
+        if let Ok(mut slot) = self.resident.lock() {
+            if let Some(mut r) = slot.take() {
+                let _ = r.child.kill();
+                let _ = r.child.wait();
+            }
+        }
+        let mut slot = self.tinyasr.lock().map_err(|_| "TinyASR state poisoned")?;
+        let reload = slot.as_ref().is_none_or(|loaded| loaded.config != *cfg);
+        if reload {
+            // Drop old weights before loading the new pack to keep peak RAM low.
+            *slot = None;
+            let threads = std::thread::available_parallelism()
+                .map(|n| (n.get() / 2).clamp(1, 6))
+                .unwrap_or(2);
+            let mut models = tinyasr::Models::load_file(&cfg.model, &cfg.vad)
+                .map_err(|e| format!("Could not load TinyASR model: {e}"))?;
+            if let Some(para) = cfg.para.as_ref().filter(|p| p.is_file()) {
+                let _ = models.set_para_file(Some(para));
+            }
+            models.set_threads(threads);
+            let lid = if models.langs().len() > 1 {
+                cfg.lid.as_ref().filter(|p| p.is_file()).and_then(|path| {
+                    let mut detector = tinyasr::lid::Model::from_file(path).ok()?;
+                    if let Ok(vad_bytes) = std::fs::read(&cfg.vad) {
+                        let _ = detector.set_vad(&vad_bytes);
+                    }
+                    detector.set_threads(threads);
+                    Some(detector)
+                })
+            } else {
+                None
+            };
+            *slot = Some(TinyAsrLoaded {
+                config: cfg.clone(),
+                models,
+                lid,
+            });
+        }
+        if self.ticket() != ticket {
+            return Err("Voice operation was cancelled".into());
+        }
+        let loaded = slot.as_ref().ok_or("TinyASR model unavailable")?;
+        let samples: Vec<f32> = wav[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+            .collect();
+        let langs = loaded.models.langs();
+        if langs.is_empty() {
+            return Err("TinyASR model declares no languages".into());
+        }
+        let chosen =
+            cfg.language
+                .as_deref()
+                .map(str::trim)
+                .filter(|code| {
+                    !code.is_empty()
+                        && !code.eq_ignore_ascii_case("auto")
+                        && langs.iter().any(|l| {
+                            l.eq_ignore_ascii_case(code)
+                                || l.split(['-', '_'])
+                                    .next()
+                                    .is_some_and(|base| base.eq_ignore_ascii_case(code))
+                        })
+                })
+                .map(str::to_string)
+                .or_else(|| (langs.len() == 1).then(|| langs[0].to_string()))
+                .or_else(|| {
+                    loaded.lid.as_ref().and_then(|detector| {
+                        detector.detect(&samples, &langs).map(|(lang, _)| lang)
+                    })
+                })
+                .unwrap_or_else(|| {
+                    langs
+                        .iter()
+                        .copied()
+                        .find(|l| l.eq_ignore_ascii_case("en"))
+                        .unwrap_or(langs[0])
+                        .to_string()
+                });
+        let mut tx = tinyasr::Transcription::new(&loaded.models, &chosen, tinyasr::DEFAULT_BEAM)
+            .map_err(|e| format!("TinyASR could not start: {e}"))?;
+        if !context.trim().is_empty() {
+            tx.set_context(&[(context.trim(), 1.5)], tinyasr::DEFAULT_CONTEXT_SCORE);
+        }
+        for chunk in samples.chunks(tinyasr::SAMPLE_RATE as usize) {
+            if self.ticket() != ticket {
+                return Err("Voice operation was cancelled".into());
+            }
+            tx.push(chunk);
+        }
+        tx.finish();
+        let mut words = Vec::new();
+        for piece in tx {
+            if self.ticket() != ticket {
+                return Err("Voice operation was cancelled".into());
+            }
+            words.extend(piece);
+        }
+        Ok(join_tinyasr_words(&words))
+    }
+    /// Transcribes 16 kHz mono WAV. Uses the selected TinyASR model, Parakeet server, or
+    /// whisper-server (falling back to one-shot whisper-cli). `context` biases TinyASR and
+    /// Whisper towards names and topics in the conversation.
     pub fn transcribe(
         &self,
         wav: &[u8],
@@ -656,13 +799,25 @@ impl VoiceWorker {
             .rev()
             .collect();
         let prompt = format!("Mivuneko, Luna. {}", tail.replace('\n', " ").trim());
+        if let Some(tinyasr) = &config.tinyasr {
+            match self.transcribe_tinyasr(wav, tinyasr, &prompt, ticket) {
+                Ok(text) => return Ok(text),
+                Err(e) if self.ticket() != ticket => return Err(e),
+                Err(error) => {
+                    self.shutdown_stt();
+                    if config.sherpa.is_none() && (!binary.is_file() || !model.is_file()) {
+                        return Err(format!("TinyASR could not transcribe: {error}. Retry or reinstall it in Settings → Voice & input."));
+                    }
+                }
+            }
+        }
         if let Some(sherpa) = &config.sherpa {
             match self.transcribe_sherpa(wav, sherpa, ticket) {
                 Ok(text) => return Ok(text),
                 Err(e) if self.ticket() != ticket => return Err(e),
                 // Parakeet unavailable: free it and fall back to the configured whisper model.
                 Err(error) => {
-                    self.shutdown();
+                    self.shutdown_stt();
                     if !binary.is_file() || !model.is_file() {
                         return Err(format!("Parakeet could not transcribe: {error}. Retry or reinstall it in Settings → Voice & input."));
                     }
@@ -709,6 +864,24 @@ impl VoiceWorker {
             .map(|s| s.trim().to_string())
             .map_err(|_| "Invalid transcript text".into())
     }
+}
+/// Joins TinyASR words honoring `join` (no space for CJK characters, Khmer syllables, or breaks).
+pub fn join_tinyasr_words(words: &[tinyasr::Word]) -> String {
+    let mut out = String::new();
+    for word in words {
+        if word.text.is_empty() {
+            continue;
+        }
+        if !word.join
+            && !out.is_empty()
+            && !out.ends_with(|c: char| c.is_whitespace())
+            && !word.text.starts_with(|c: char| c.is_whitespace())
+        {
+            out.push(' ');
+        }
+        out.push_str(&word.text);
+    }
+    out.trim().to_string()
 }
 fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     if std::fs::metadata(path)
@@ -904,6 +1077,31 @@ mod tests {
         b[36..40].copy_from_slice(b"data");
         b[40..44].copy_from_slice(&2u32.to_le_bytes());
         assert!(validate_wav(&b).is_ok());
+    }
+    #[test]
+    fn joins_tinyasr_words_with_spaces_and_joined_tokens() {
+        let w = |text: &str, join: bool| tinyasr::Word {
+            text: text.into(),
+            start: 0.0,
+            end: 0.2,
+            join,
+        };
+        assert_eq!(
+            join_tinyasr_words(&[
+                w("Hello,", false),
+                w("Luna!", false),
+                w("\n\n", true),
+                w("How", false),
+                w("are", false),
+                w("you?", false),
+            ]),
+            "Hello, Luna!\n\nHow are you?"
+        );
+        assert_eq!(
+            join_tinyasr_words(&[w("你", true), w("好", true), w("世界", true)]),
+            "你好世界"
+        );
+        assert_eq!(join_tinyasr_words(&[]), "");
     }
 }
 

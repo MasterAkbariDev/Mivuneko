@@ -64,6 +64,9 @@ export function vrmEffect(mood: string) {
   if (["angry", "determined"].includes(mood)) return "angry";
   if (mood === "surprised") return "surprised";
   if (mood === "sleeping") return "sleep";
+  if (mood === "bored") return "bored";
+  if (mood === "nervous") return "nervous";
+  if (mood === "relieved") return "relieved";
   if (
     ["celebrating", "excited", "proud", "joking", "teasing", "wink"].includes(
       mood,

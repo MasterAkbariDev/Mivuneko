@@ -66,6 +66,12 @@ export function Luna({
     );
     return () => clearTimeout(timer);
   }, [frame.key]);
+  const clampedMouth = Math.max(
+    0,
+    Math.min(1, Number.isFinite(mouth) ? mouth : 0),
+  );
+  const speaking = pose === "speaking" || clampedMouth > 0.04;
+  const effectiveEmotion = expression === "auto" ? mood : expression;
   const effect =
     pose === "happy" || pose === "shy" || pose === "love" || pose === "wink"
       ? "hearts"
@@ -76,20 +82,64 @@ export function Luna({
         ? "sparkles"
         : pose === "sleeping"
           ? "dreams"
-          : pose === "thinking" || pose === "confused" || pose === "determined"
+          : pose === "thinking" || pose === "confused"
             ? "thoughts"
-            : pose === "listening"
-              ? "listening"
-              : pose === "angry"
-                ? "anger"
-                : pose === "sad" || pose === "crying"
-                  ? "rain"
-                  : pose === "joking" || pose === "teasing"
-                    ? "playful"
-                    : "none";
+            : pose === "determined"
+              ? "focus"
+              : pose === "listening"
+                ? "listening"
+                : pose === "angry"
+                  ? "anger"
+                  : pose === "crying"
+                    ? "tears"
+                    : pose === "sad"
+                      ? "rain"
+                      : pose === "surprised"
+                        ? "alert"
+                        : pose === "joking" || pose === "teasing"
+                          ? "playful"
+                          : speaking
+                            ? "voice"
+                            : "none";
+  const resolvedEffect =
+    effectiveEmotion === "bored"
+      ? "bored"
+      : effectiveEmotion === "nervous"
+        ? "sweat"
+        : effectiveEmotion === "relieved"
+          ? "relieved"
+          : effectiveEmotion === "embarrassed"
+            ? "blush"
+            : effect;
+  const motionClass =
+    effectiveEmotion === "bored" ||
+    effectiveEmotion === "nervous" ||
+    effectiveEmotion === "relieved" ||
+    effectiveEmotion === "embarrassed"
+      ? effectiveEmotion
+      : pose;
+  const glyphs: Record<string, string> = {
+    hearts: "♡",
+    dreams: "z",
+    thoughts: "·",
+    rain: "•",
+    tears: "💧",
+    anger: "╬",
+    listening: ")",
+    playful: "♪",
+    alert: "!",
+    voice: "·",
+    bored: "…",
+    sweat: "💧",
+    relieved: "~",
+    blush: "///",
+    focus: "✧",
+    sparkles: "✦",
+  };
   return (
     <div
-      className={`luna-model motion-${pose} mode-${mode}`}
+      className={`luna-model motion-${motionClass} mode-${mode}${speaking ? " is-speaking" : ""}`}
+      style={{ "--mouth": clampedMouth } as CSSProperties}
       data-model={character}
       data-emotion={mood}
       data-pose={pose}
@@ -105,28 +155,17 @@ export function Luna({
           className={`luna-sprite ${frames.length > 1 && index === frames.length - 1 ? "luna-sprite-enter" : ""}`}
         />
       ))}
-      {effects && effect !== "none" && (
-        <div className={`luna-effects effect-${effect}`} aria-hidden="true">
+      {effects && resolvedEffect !== "none" && (
+        <div
+          className={`luna-effects effect-${resolvedEffect}`}
+          aria-hidden="true"
+        >
           {[0, 1, 2].map((index) => (
             <span
               key={index}
               style={{ "--effect-index": index } as CSSProperties}
             >
-              {effect === "hearts"
-                ? "♡"
-                : effect === "dreams"
-                  ? "z"
-                  : effect === "thoughts"
-                    ? "·"
-                    : effect === "rain"
-                      ? "•"
-                      : effect === "anger"
-                        ? "╬"
-                        : effect === "listening"
-                          ? ")"
-                          : effect === "playful"
-                            ? "♪"
-                            : "✦"}
+              {glyphs[resolvedEffect] ?? "✦"}
             </span>
           ))}
         </div>

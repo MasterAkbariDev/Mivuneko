@@ -448,7 +448,9 @@ export function parsePreferences(raw: unknown): Preferences {
         : "off",
     sttEngine:
       typeof p.sttEngine === "string" &&
-      /^(auto|(whisper|parakeet):[A-Za-z0-9._-]{1,40})$/.test(p.sttEngine)
+      /^(auto|(tinyasr|whisper|parakeet):[A-Za-z0-9._-]{1,40})$/.test(
+        p.sttEngine,
+      )
         ? p.sttEngine
         : "auto",
     micSensitivity:

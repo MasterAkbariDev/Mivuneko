@@ -30,15 +30,6 @@ export async function performCompanionActions(
             `This character does not include a ${a.expression} pose.`,
           );
   }
-  if (
-    p.renderer === "2d" &&
-    actions.some(
-      (a) =>
-        a.kind === "expression" &&
-        ["bored", "nervous", "relieved", "embarrassed"].includes(a.expression),
-    )
-  )
-    throw Error("This expression is available for 3D characters.");
   await runCompanionSequence(
     actions,
     async (action, index) => {

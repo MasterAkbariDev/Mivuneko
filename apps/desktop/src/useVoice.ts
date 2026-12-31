@@ -131,7 +131,7 @@ export function useVoice(
   async function record() {
     if (!isNative) {
       onError(
-        "Microphone transcription requires the native app and a configured local whisper.cpp model.",
+        "Microphone transcription requires the native app and an installed TinyASR, Parakeet, or Whisper model.",
       );
       return;
     }

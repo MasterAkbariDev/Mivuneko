@@ -14,21 +14,21 @@ import { chooseRestSurface } from "../../packages/shared-schemas/rest-surface.ts
 import { vrmFace } from "../../packages/character/expressions.ts";
 test("an explicit folder creates a file task without an editor requirement", () => {
   const request =
-    'hey luna can you create a closure function example on this directory: "J:/Projects/jsPractice/closure/"';
-  assert.equal(requestedFolder(request), "J:/Projects/jsPractice/closure");
+    'hey luna can you create a closure function example on this directory: "C:/Projects/sample-app/closure/"';
+  assert.equal(requestedFolder(request), "C:/Projects/sample-app/closure");
   assert.equal(fileTask(request), true);
   assert.equal(
     requestedFolder(
-      'save a note in "J:\\Projects\\notes with spaces\\entry.txt"',
+      'save a note in "C:\\Projects\\notes with spaces\\entry.txt"',
     ),
-    "J:/Projects/notes with spaces",
+    "C:/Projects/notes with spaces",
   );
 });
 test("task memory keeps confirmed scope and pending questions across lifecycle updates", () => {
   const initial = workContext({
     request: "Write a note in the project",
     goal: "Write a note",
-    workspace: "J:/Projects/notes",
+    workspace: "C:/Projects/notes",
     status: "working",
     facts: ["Created note.txt"],
   });
@@ -104,12 +104,12 @@ test("procedural gestures are bounded, composable and new expressions are unique
 
 test("terminal tasks use explicit folders and retain only relevant follow-up context", () => {
   const goal =
-    'open vscode for me on a new directory of "J:/Projects/JSPractice"';
+    'open vscode for me on a new directory of "C:/Projects/sample-app"';
   assert.equal(fileTask(goal), true);
-  assert.equal(fileTask('run npm test in "J:/Projects/JSPractice"'), true);
-  const other = 'run git status in "J:/Projects/other"';
+  assert.equal(fileTask('run npm test in "C:/Projects/sample-app"'), true);
+  const other = 'run git status in "C:/Projects/other"';
   assert.equal(fileTask(other), true);
-  assert.equal(requestedFolder(other), "J:/Projects/other");
+  assert.equal(requestedFolder(other), "C:/Projects/other");
 });
 
 import {
@@ -128,9 +128,9 @@ test("app status questions are admitted to semantic task preparation", () => {
 test("a stray closing quote cannot discard a supplied project path", () => {
   assert.equal(
     requestedFolder(
-      'could you open vscode for me on J:/Projects/JSPractice" directory?',
+      'could you open vscode for me on C:/Projects/sample-app" directory?',
     ),
-    "J:/Projects/JSPractice",
+    "C:/Projects/sample-app",
   );
   assert.equal(
     requestedFolder("start my editor in D:/Work/example” folder?"),

@@ -620,7 +620,7 @@ test("redesigned settings remain usable on a narrow viewport", async ({
     .fill("AIzaDEMO_FIRST_1234");
   await page
     .getByLabel("Gemini proxy", { exact: true })
-    .fill("socks5h://127.0.0.1:10808");
+    .fill("socks5h://127.0.0.1:9050");
   await expect(page.locator(".key-row")).toContainText("AIza••••••••1234");
   expect(
     await page.evaluate(

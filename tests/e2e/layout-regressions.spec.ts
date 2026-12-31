@@ -72,18 +72,21 @@ test("settings actions and local-model buttons have padding, gaps and correct ow
   }
   await page.screenshot({ path: "test-results/layout-appearance.png" });
   await settings(page, "Connections");
-  const actions = page.locator(".local-model-actions");
-  const boxes = await actions.getByRole("button").evaluateAll((es) =>
-    es.map((e) => {
-      const r = e.getBoundingClientRect();
-      return { x: r.x, y: r.y, right: r.right };
-    }),
-  );
-  for (let i = 1; i < boxes.length; i++)
-    if (Math.abs(boxes[i].y - boxes[i - 1].y) < 2)
-      expect(boxes[i].x - boxes[i - 1].right).toBeGreaterThanOrEqual(9);
-  for (const button of await actions.getByRole("button").all())
-    await inside(button, actions);
+  const actionGroups = await page.locator(".local-model-actions").all();
+  expect(actionGroups.length).toBeGreaterThanOrEqual(1);
+  for (const actions of actionGroups) {
+    const boxes = await actions.getByRole("button").evaluateAll((es) =>
+      es.map((e) => {
+        const r = e.getBoundingClientRect();
+        return { x: r.x, y: r.y, right: r.right };
+      }),
+    );
+    for (let i = 1; i < boxes.length; i++)
+      if (Math.abs(boxes[i].y - boxes[i - 1].y) < 2)
+        expect(boxes[i].x - boxes[i - 1].right).toBeGreaterThanOrEqual(9);
+    for (const button of await actions.getByRole("button").all())
+      await inside(button, actions);
+  }
   await page.screenshot({ path: "test-results/layout-connections.png" });
 });
 test("activity toolbar keeps a usable search field and unwrapped actions", async ({

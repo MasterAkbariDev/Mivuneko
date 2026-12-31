@@ -45,11 +45,14 @@ test("explicit computer work opens a session without confusing companion movemen
 });
 
 test("browser tasks enter the conversation action flow directly", () => {
-  assert.deepEqual(browserTask("open Edge and search elon musk for me"), {
+  assert.deepEqual(browserTask("open Edge and search solar flares for me"), {
     browser: "edge",
-    query: "elon musk",
+    query: "solar flares",
   });
-  assert.equal(computerIntent("open Edge and search elon musk for me"), true);
+  assert.equal(
+    computerIntent("open Edge and search solar flares for me"),
+    true,
+  );
   assert.equal(browserTask("explain how browsers search"), null);
 });
 test("character voice overrides are independent and bounded", () => {
@@ -99,16 +102,13 @@ test("website navigation is never mistaken for opening an installed app", () => 
 
 test("browser instructions are separated from the search subject and page goals", () => {
   assert.equal(
-    browserTask("search about ultron in my browser\\").query,
-    "ultron",
+    browserTask("search about constellations in my browser\\").query,
+    "constellations",
   );
+  assert.equal(browserTask("open orion description in browser").intent, "page");
   assert.equal(
-    browserTask("open elon musk description in browser").intent,
-    "page",
-  );
-  assert.equal(
-    browserTask("open elon musk description in browser").query,
-    "elon musk description",
+    browserTask("open orion description in browser").query,
+    "orion description",
   );
   assert.equal(browserTask("open cmd.exe"), null);
   assert.equal(browserTask("open main.py"), null);

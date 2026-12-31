@@ -80,7 +80,7 @@ test.beforeEach(async ({ page }, testInfo) => {
                   : "I don't see an open vscode window. It could be running without a visible window.",
               };
             }
-            if (/wikipedia|search elon|description in browser/i.test(args.task))
+            if (/wikipedia|search solar|description in browser/i.test(args.task))
               return {
                 ...base,
                 kind: "browser",
@@ -93,7 +93,7 @@ test.beforeEach(async ({ page }, testInfo) => {
                     }
                   : {
                       browser: "edge",
-                      query: "elon musk",
+                      query: "solar flares",
                       ...(/description/.test(args.task)
                         ? { intent: "page" }
                         : {}),
@@ -131,8 +131,8 @@ test.beforeEach(async ({ page }, testInfo) => {
             return { windowId: "qa-window", needsWorkspace: false };
           if (command === "computer_resolve_page")
             return {
-              url: "https://en.wikipedia.org/wiki/Elon_Musk",
-              title: "Elon Musk",
+              url: "https://en.wikipedia.org/wiki/Orion_(constellation)",
+              title: "Orion",
             };
           if (command === "computer_open_browser") return { opened: true };
           if (command === "computer_start") return { sessionId: "session-1" };
@@ -292,11 +292,11 @@ test("browser searches open directly without planning, mouse input or step appro
   await page.goto("/?view=chat");
   await page
     .getByLabel("Message Mivuneko", { exact: true })
-    .fill("open Edge and search elon musk for me");
+    .fill("open Edge and search solar flares for me");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(
-    page.getByText("I've opened a browser search for elon musk.", {
+    page.getByText("I've opened a browser search for solar flares.", {
       exact: true,
     }),
   ).toBeVisible();
@@ -304,7 +304,7 @@ test("browser searches open directly without planning, mouse input or step appro
   expect(
     calls.find((v: any) => v.command === "computer_open_browser").args,
   ).toEqual({
-    url: "https://www.google.com/search?q=elon%20musk",
+    url: "https://www.google.com/search?q=solar%20flares",
     browser: "edge",
   });
   expect(
@@ -490,19 +490,19 @@ test("opening a description resolves and opens a relevant page rather than a sea
   await page.goto("/?view=chat");
   await page
     .getByLabel("Message Mivuneko", { exact: true })
-    .fill("open elon musk description in browser");
+    .fill("open orion description in browser");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(
-    page.getByText("I've opened Elon Musk in your browser.", { exact: true }),
+    page.getByText("I've opened Orion in your browser.", { exact: true }),
   ).toBeVisible();
   const calls = await page.evaluate(() => (window as any).__calls);
   expect(
     calls.find((v: any) => v.command === "computer_resolve_page").args.task,
-  ).toBe("open elon musk description in browser");
+  ).toBe("open orion description in browser");
   expect(
     calls.find((v: any) => v.command === "computer_open_browser").args.url,
-  ).toBe("https://en.wikipedia.org/wiki/Elon_Musk");
+  ).toBe("https://en.wikipedia.org/wiki/Orion_(constellation)");
 });
 test("model-understood editor requests hand off the original goal and select the editor", async ({
   page,
@@ -593,7 +593,7 @@ test("explicit file requests need no app and follow-ups retain the original goal
     );
   }
   await send(
-    'hey luna can you create a closure function example on this directory: "J:/Projects/jsPractice/closure/"',
+    'hey luna can you create a closure function example on this directory: "C:/Projects/sample-app/closure/"',
   );
   await send("use notepad for that matter");
   let starts = await page.evaluate(() =>
@@ -602,17 +602,17 @@ test("explicit file requests need no app and follow-ups retain the original goal
       .map((x: any) => x.args),
   );
   expect(starts[0].windowId).toBe("");
-  expect(starts[0].workspace).toBe("J:/Projects/jsPractice/closure");
+  expect(starts[0].workspace).toBe("C:/Projects/sample-app/closure");
   expect(starts[1].task).toContain("closure function");
   expect(starts[1].task).toContain("notepad");
-  await send('Create a grocery list file in "J:/Projects/shopping/"');
+  await send('Create a grocery list file in "C:/Projects/shopping/"');
   starts = await page.evaluate(() =>
     (window as any).__calls
       .filter((x: any) => x.command === "computer_start")
       .map((x: any) => x.args),
   );
   expect(starts.at(-1).task).not.toContain("closure");
-  expect(starts.at(-1).workspace).toBe("J:/Projects/shopping");
+  expect(starts.at(-1).workspace).toBe("C:/Projects/shopping");
   const calls = await page.evaluate(() => (window as any).__calls);
   expect(calls.some((x: any) => x.command === "computer_select_target")).toBe(
     false,
@@ -653,7 +653,7 @@ test("numbered questions support keyboard selection and preserve task context", 
   await page.goto("/?view=chat");
   await page
     .getByLabel("Message Mivuneko", { exact: true })
-    .fill('Create a closure example in "J:/Projects/practice/"');
+    .fill('Create a closure example in "C:/Projects/practice/"');
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const question = page.getByRole("region", { name: "Companion question" });
   await expect(question.getByRole("radio")).toHaveCount(3);
@@ -745,7 +745,7 @@ test("task activity names the running action, survives tab changes and retains c
   await page.goto("/?view=chat");
   await page
     .getByLabel("Message Mivuneko", { exact: true })
-    .fill('Create a closure example in "J:/Projects/practice/"');
+    .fill('Create a closure example in "C:/Projects/practice/"');
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".thinking-trace>summary").last()).toContainText(
     "Saving closure.js",
@@ -781,7 +781,7 @@ test("task activity names the running action, survives tab changes and retains c
   );
   await page
     .getByLabel("Message Mivuneko", { exact: true })
-    .fill('Create a shopping file in "J:/Projects/shopping/"');
+    .fill('Create a shopping file in "C:/Projects/shopping/"');
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".thinking-trace")).toHaveCount(2);
   await expect(page.locator(".thinking-trace>summary").last()).toContainText(
@@ -791,7 +791,7 @@ test("task activity names the running action, survives tab changes and retains c
   await expect(page.locator(".thinking-trace").first()).toContainText(
     "Saving closure.js",
   );
-  await page.screenshot({ path: ".local/design/task-activity.png" });
+  await page.screenshot({ path: "test-results/task-activity.png" });
   expect(
     await page
       .locator(".thinking-trace")
@@ -868,7 +868,7 @@ test("folder launch uses a reviewed terminal command and retains command output"
         await old(c, a);
         return {
           exitCode: 0,
-          cwd: "J:/Projects/JSPractice",
+          cwd: "C:/Projects/sample-app",
           stdout: "VS Code folder launch requested",
           stderr: "",
         };
@@ -879,7 +879,7 @@ test("folder launch uses a reviewed terminal command and retains command output"
   await page.goto("/?view=chat");
   await page
     .getByLabel("Message Mivuneko", { exact: true })
-    .fill('open vscode for me on a new directory of "J:/Projects/JSPractice"');
+    .fill('open vscode for me on a new directory of "C:/Projects/sample-app"');
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(
     page
@@ -889,7 +889,7 @@ test("folder launch uses a reviewed terminal command and retains command output"
   const start = await page.evaluate(() =>
     (window as any).__calls.find((x: any) => x.command === "computer_start"),
   );
-  expect(start.args.workspace).toBe("J:/Projects/JSPractice");
+  expect(start.args.workspace).toBe("C:/Projects/sample-app");
   expect(start.args.windowId).toBe("");
   await page.getByLabel("Task activity").locator("summary").first().click();
   await page
@@ -950,7 +950,7 @@ test("a denied terminal proposal is never sent to the execution tool", async ({
   await page.goto("/?view=chat");
   await page
     .getByLabel("Message Mivuneko", { exact: true })
-    .fill('run git status in "J:/Projects/JSPractice"');
+    .fill('run git status in "C:/Projects/sample-app"');
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(
     page.getByRole("heading", {
@@ -1015,7 +1015,7 @@ test("failed terminal output is retained while the task corrects the command", a
   await page.goto("/?view=chat");
   await page
     .getByLabel("Message Mivuneko", { exact: true })
-    .fill('run npm test in "J:/Projects/JSPractice"');
+    .fill('run npm test in "C:/Projects/sample-app"');
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(
     page
@@ -1102,14 +1102,14 @@ test("an app check followed by coding in its project resolves the actual editor 
     w.__checkWindows = [
       {
         id: "editor",
-        title: "Welcome - JSPractice - Visual Studio Code",
+        title: "Welcome - sample-app - Visual Studio Code",
         process: "code.exe",
       },
     ];
     w.__editorWorkspaces = [
       {
-        path: "J:/Projects/JSPractice",
-        title: "Welcome - JSPractice - Visual Studio Code",
+        path: "C:/Projects/sample-app",
+        title: "Welcome - sample-app - Visual Studio Code",
       },
     ];
   });
@@ -1139,7 +1139,7 @@ test("an app check followed by coding in its project resolves the actual editor 
   const call = await page.evaluate(() =>
     (window as any).__calls.find((c: any) => c.command === "computer_start"),
   );
-  expect(call.args.workspace).toBe("J:/Projects/JSPractice");
+  expect(call.args.workspace).toBe("C:/Projects/sample-app");
   expect(call.args.task).toContain("closure.js");
   const preparation = await page.evaluate(() =>
     (window as any).__calls
@@ -1178,7 +1178,7 @@ test("unfamiliar wording and a non-keyword follow-up use model context instead o
         ...a.context,
         goal: "Maintain the project note",
         request: a.context.request || a.task,
-        workspace: "J:/Projects/notes",
+        workspace: "C:/Projects/notes",
         windowId: "",
         question: "",
         status: "working",
@@ -1222,7 +1222,7 @@ test("unfamiliar wording and a non-keyword follow-up use model context instead o
     (c: any) => c.command === "computer_prepare_task",
   );
   expect(preparations).toHaveLength(2);
-  expect(preparations[1].args.context.workspace).toBe("J:/Projects/notes");
+  expect(preparations[1].args.context.workspace).toBe("C:/Projects/notes");
   expect(preparations[1].args.context.request).toContain("welcome note");
   expect(preparations[1].args.context.facts.length).toBeGreaterThan(0);
   const chat = calls.filter((c: any) => c.command === "ollama_chat").at(-1);
@@ -1230,7 +1230,7 @@ test("unfamiliar wording and a non-keyword follow-up use model context instead o
     chat.args.messages.some(
       (m: any) =>
         m.content.includes("Application task memory") &&
-        m.content.includes("J:/Projects/notes"),
+        m.content.includes("C:/Projects/notes"),
     ),
   ).toBe(true);
 });
@@ -1393,7 +1393,7 @@ test("a native clarification is shown once in its card and retained in task memo
       context: {
         goal: "Create the requested config",
         request: "Create a config",
-        workspace: "J:/project",
+        workspace: "C:/project",
         facts: [],
       },
     };
@@ -1450,7 +1450,7 @@ test("an app-only model reply cannot discard a project argument or flash its pre
           action: w.__step
             ? {
                 kind: "finish",
-                reason: "Opened VS Code in J:/Projects/JSPractice.",
+                reason: "Opened VS Code in C:/Projects/sample-app.",
               }
             : {
                 kind: "open_folder",
@@ -1463,13 +1463,13 @@ test("an app-only model reply cannot discard a project argument or flash its pre
         };
       if (c === "computer_act") {
         await old(c, a);
-        return { openedFolder: "J:/Projects/JSPractice" };
+        return { openedFolder: "C:/Projects/sample-app" };
       }
       return old(c, a);
     };
   });
   const request =
-    'could you open vscode for me on J:/Projects/JSPractice" directory?';
+    'could you open vscode for me on C:/Projects/sample-app" directory?';
   await page.getByLabel("Message Mivuneko", { exact: true }).fill(request);
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect
@@ -1487,17 +1487,17 @@ test("an app-only model reply cannot discard a project argument or flash its pre
   await expect(
     page
       .locator(".message.assistant")
-      .filter({ hasText: "Opened VS Code in J:/Projects/JSPractice." }),
+      .filter({ hasText: "Opened VS Code in C:/Projects/sample-app." }),
   ).toBeVisible();
   const calls = await page.evaluate(() => (window as any).__calls);
   const prepared = calls.find(
     (c: any) => c.command === "computer_prepare_task",
   );
   expect(prepared.args.task).toBe(request);
-  expect(prepared.args.explicitWorkspace).toBe("J:/Projects/JSPractice");
+  expect(prepared.args.explicitWorkspace).toBe("C:/Projects/sample-app");
   expect(
     calls.find((c: any) => c.command === "computer_start").args.workspace,
-  ).toBe("J:/Projects/JSPractice");
+  ).toBe("C:/Projects/sample-app");
   expect(calls.some((c: any) => c.command === "request_launch")).toBe(false);
   await expect(
     page.getByText("Haru is here to help", { exact: true }),

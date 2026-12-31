@@ -31,7 +31,7 @@ Task status follows the current action (for example, “Saving closure.js…”)
 
 When PowerShell is available, the workspace action schema exposes `run_command` instead of legacy file listing/writing/editing tools, preventing a model from ignoring terminal-first mode. The Notepad file opener remains available for explicit Notepad requests; file APIs remain a fallback when the shell is unavailable. The native session stores review authorization separately from the model’s proposed command. Failed commands do not enter successful operation history, and a failed last command prevents an unverified finish.
 
-VS Code folder opening is distinct from opening a file. The exact request `open vscode for me on a new directory of "J:/Projects/JSPractice"` resolves a workspace, discovers VS Code without depending on PATH, and proposes a reviewed background command to open that folder in a new window. No code file or editor selection is required.
+VS Code folder opening is distinct from opening a file. A request such as `open vscode for me on a new directory of "C:/Projects/sample-app"` resolves a workspace, discovers VS Code without depending on PATH, and proposes a reviewed background command to open that folder in a new window. No code file or editor selection is required.
 
 
 Review evidence includes the current workspace file list and recent successful operations. A later test command may rely on a file created by an earlier successful command; it does not need to recreate the file in every step. These facts provide evidence only and grant no additional authority. Corrected commands are reviewed as new actions; previous approval does not authorize a changed command. Repeated unchanged failures are rejected with bounded replanning rather than executed in a loop.

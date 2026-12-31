@@ -10,6 +10,7 @@ Luna's `luna-emotions-v2.png` and `luna-actions-v2.png` were generated from the 
 
 ## Speech models and runtimes (downloaded on demand, not bundled)
 
+- Telegram TinyASR (`crates/tinyasr`, vendored pure-Rust source at commit `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`) and models from `TelegramMessenger/TinyASR`: Apache-2.0. Models were trained primarily on YODAS v3 (CC-BY-3.0).
 - whisper.cpp and the OpenAI Whisper models (ggml conversions): MIT.
 - Silero VAD (`ggml-silero-v5.1.2.bin`, via ggml-org/whisper-vad): MIT.
 - sherpa-onnx runtime: Apache-2.0.

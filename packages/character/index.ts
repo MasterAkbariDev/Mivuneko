@@ -23,6 +23,10 @@ export const moods: Mood[] = [
   "wink",
   "proud",
   "determined",
+  "bored",
+  "nervous",
+  "relieved",
+  "embarrassed",
 ];
 export function nextMood(current: Mood): Mood {
   return moods[(moods.indexOf(current) + 1) % moods.length];

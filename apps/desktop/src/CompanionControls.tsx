@@ -85,9 +85,10 @@ export function CompanionControls() {
           <option value="auto">Automatic</option>
           {[
             ...Object.keys(lunaModel.poses),
-            ...(p.renderer !== "2d"
-              ? ["bored", "nervous", "relieved", "embarrassed"]
-              : []),
+            "bored",
+            "nervous",
+            "relieved",
+            "embarrassed",
           ].map((pose) => (
             <option key={pose} value={pose}>
               {pose.charAt(0).toUpperCase() + pose.slice(1)}

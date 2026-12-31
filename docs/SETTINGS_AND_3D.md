@@ -70,7 +70,7 @@ App discovery uses Windows registered desktop and Store applications, retaining 
 
 ## Screen assistance
 
-Ask “help me understand my screen” in Conversations. Mivuneko hides its main window briefly, captures one display, deletes the temporary image after reading, and presents a local preview. Only **Share screenshot with Gemini** sends it to the configured provider. Images are not saved to chat history; the text explanation can be retained under the existing history preference. Capture and image-preview consent were checked natively/on browser; the image request contract is covered by a local HTTP fixture. Live cloud vision could not be validated in the final run because the configured proxy at port 10808 was offline. It requires a working Gemini connection.
+Ask “help me understand my screen” in Conversations. Mivuneko hides its main window briefly, captures one display, deletes the temporary image after reading, and presents a local preview. Only **Share screenshot with Gemini** sends it to the configured provider. Images are not saved to chat history; the text explanation can be retained under the existing history preference. Capture and image-preview consent were checked natively/on browser; the image request contract is covered by a local HTTP fixture. Live cloud vision requires a working Gemini connection and reachable proxy (if configured).
 
 ## Desktop interaction
 

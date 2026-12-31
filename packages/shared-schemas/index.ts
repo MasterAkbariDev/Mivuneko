@@ -22,6 +22,10 @@ export type Mood =
   | "wink"
   | "proud"
   | "determined"
+  | "bored"
+  | "nervous"
+  | "relieved"
+  | "embarrassed"
   | "error";
 export interface AppInfo {
   location?: string;

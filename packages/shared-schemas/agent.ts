@@ -45,6 +45,10 @@ export function parseAgentReply(raw: string): AgentReply {
     "wink",
     "proud",
     "determined",
+    "bored",
+    "nervous",
+    "relieved",
+    "embarrassed",
     "sleeping",
   ];
   if (

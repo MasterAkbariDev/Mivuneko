@@ -13,6 +13,63 @@ use tauri::{Emitter, Manager};
 static BUSY: Mutex<()> = Mutex::new(());
 static CANCEL: AtomicBool = AtomicBool::new(false);
 const REVISION: &str = "5359861c739e955e79d9a303bcbc70fb988958b1";
+const TINYASR_REVISION: &str = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239";
+const TINYASR_VAD_HASH: &str = "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13";
+const TINYASR_LID_HASH: &str = "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876";
+const TINYASR_PAR_HASH: &str = "cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50";
+// (pack id, gzip SHA-256, needs tinylid for multi-language detection)
+const TINYASR_PACKS: &[(&str, &str, bool)] = &[
+    (
+        "en-fa",
+        "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411",
+        true,
+    ),
+    (
+        "en-es-it-pt",
+        "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+        true,
+    ),
+    (
+        "en-ru-uk",
+        "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+        true,
+    ),
+    (
+        "fr-de",
+        "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226",
+        true,
+    ),
+    (
+        "ar",
+        "ab77dcb6a17fd2b4b0d0ecf1534f6b1147ab28dbabcd6e5a4c4340bdd5eeb4e3",
+        false,
+    ),
+    (
+        "tr-az",
+        "8c24de3262e4615cb0734a32be7ebf9e48eaddf60d9a9bfd4f95d16bb0691a78",
+        true,
+    ),
+    (
+        "hi-mr-ur",
+        "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed",
+        true,
+    ),
+    (
+        "ja",
+        "a45ae9ceefd835f445129186d305162ee40a2c7603b2c8bd762e4a51cbb303d7",
+        false,
+    ),
+    (
+        "ko",
+        "90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0",
+        false,
+    ),
+    (
+        "zh",
+        "533cd1ccf30fc6f4e0308dfa81f80f0323bacc51a927c1850a24e7a8e176bb59",
+        false,
+    ),
+];
 fn check() -> Result<(), String> {
     if CANCEL.load(Ordering::Relaxed) {
         Err("Download cancelled. Your previous setup is unchanged.".into())
@@ -243,6 +300,153 @@ fn extract_bz2(path: &Path, folder: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+fn extract_gz(source: &Path, target: &Path, limit: u64) -> Result<(), String> {
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|_| "Cannot prepare model storage")?;
+    }
+    let input = fs::File::open(source).map_err(|_| "Cannot read downloaded model")?;
+    let mut decoder = flate2::read::GzDecoder::new(input);
+    let temp = target.with_extension("part");
+    let mut output = fs::File::create(&temp).map_err(|_| "Cannot unpack model")?;
+    let mut total = 0u64;
+    let mut buffer = [0u8; 65536];
+    loop {
+        check()?;
+        let n = decoder
+            .read(&mut buffer)
+            .map_err(|_| "Model archive is incomplete or corrupt")?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+        if total > limit {
+            drop(output);
+            let _ = fs::remove_file(&temp);
+            return Err("Unpacked model exceeds its size limit".into());
+        }
+        output
+            .write_all(&buffer[..n])
+            .map_err(|_| "Cannot save unpacked model")?;
+    }
+    if total == 0 {
+        drop(output);
+        let _ = fs::remove_file(&temp);
+        return Err("Unpacked model is empty".into());
+    }
+    output
+        .sync_all()
+        .map_err(|_| "Cannot save unpacked model")?;
+    drop(output);
+    fs::rename(&temp, target).map_err(|_| "Cannot finalize unpacked model")?;
+    Ok(())
+}
+fn install_tinyasr(
+    root: &Path,
+    pack: &str,
+    client: &reqwest::blocking::Client,
+    report: impl Fn(&str, u64, u64),
+) -> Result<(), String> {
+    let (_, model_hash, multilingual) = TINYASR_PACKS
+        .iter()
+        .copied()
+        .find(|(id, _, _)| *id == pack)
+        .ok_or("Choose a supported TinyASR language pack")?;
+    let folder = root.join("speech/tinyasr");
+    fs::create_dir_all(&folder).map_err(|_| "Cannot prepare TinyASR storage")?;
+    let base = format!(
+        "https://huggingface.co/TelegramMessenger/TinyASR/resolve/{TINYASR_REVISION}/models"
+    );
+    let fetch_gz = |remote: &str,
+                    out_name: &str,
+                    hash: &str,
+                    max_gz: u64,
+                    max_raw: u64,
+                    label: &str|
+     -> Result<PathBuf, String> {
+        let target = folder.join(out_name);
+        if target.is_file() && fs::metadata(&target).map(|m| m.len()).unwrap_or(0) > 0 {
+            return Ok(target);
+        }
+        let archive = folder.join(format!("{out_name}.gz"));
+        download(
+            client,
+            &format!("{base}/{remote}"),
+            &archive,
+            Some(hash),
+            max_gz,
+            |n, t| {
+                report(label, n, t);
+            },
+        )?;
+        report("Unpacking TinyASR model", 0, 0);
+        extract_gz(&archive, &target, max_raw)?;
+        Ok(target)
+    };
+    let vad = fetch_gz(
+        "silero_vad.onnx.gz",
+        "silero_vad.onnx",
+        TINYASR_VAD_HASH,
+        10 * 1024 * 1024,
+        32 * 1024 * 1024,
+        "Downloading TinyASR voice detector",
+    )?;
+    let para = fetch_gz(
+        "tinypar.tpar.gz",
+        "tinypar.tpar",
+        TINYASR_PAR_HASH,
+        5 * 1024 * 1024,
+        16 * 1024 * 1024,
+        "Downloading TinyASR formatter",
+    )?;
+    let lid = if multilingual {
+        Some(fetch_gz(
+            "tinylid.bin.gz",
+            "tinylid.bin",
+            TINYASR_LID_HASH,
+            16 * 1024 * 1024,
+            32 * 1024 * 1024,
+            "Downloading TinyASR language detector",
+        )?)
+    } else {
+        None
+    };
+    let model = fetch_gz(
+        &format!("{pack}.tzf.gz"),
+        &format!("{pack}.tzf"),
+        model_hash,
+        80 * 1024 * 1024,
+        256 * 1024 * 1024,
+        &format!("Downloading TinyASR {pack}"),
+    )?;
+    check()?;
+    let path = root.join("voice.json");
+    let mut config: serde_json::Value = fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .filter(|v: &serde_json::Value| v.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let entry = serde_json::json!({
+        "pack": pack,
+        "model": model,
+        "vad": vad,
+        "para": para,
+        "lid": lid,
+    });
+    config["tinyasr"] = entry.clone();
+    if !config["tinyasrModels"].is_object() {
+        config["tinyasrModels"] = serde_json::json!({});
+    }
+    config["tinyasrModels"][pack] = entry;
+    let temp = root.join("voice.json.part");
+    fs::write(
+        &temp,
+        serde_json::to_vec_pretty(&config).map_err(|_| "Cannot prepare speech settings")?,
+    )
+    .map_err(|_| "Cannot save speech settings")?;
+    fs::rename(temp, path).map_err(|_| "Cannot activate TinyASR")?;
+    report("Ready to use", 1, 1);
+    Ok(())
+}
 fn install_parakeet(
     root: &Path,
     client: &reqwest::blocking::Client,
@@ -469,6 +673,12 @@ pub fn install_into(
         "kokoro"
     } else if engine == "parakeet:tdt-0.6b-v2" {
         "parakeet"
+    } else if let Some(pack) = engine.strip_prefix("tinyasr:") {
+        TINYASR_PACKS
+            .iter()
+            .find(|(id, _, _)| *id == pack)
+            .ok_or("Choose a supported TinyASR language pack")?;
+        engine
     } else {
         engine
             .strip_prefix("whisper:")
@@ -591,8 +801,14 @@ fn activate_candidate(
         "speech/parakeet/model.tar.bz2",
         "speech/parakeet/runtime.tar.bz2",
         "speech/runtime/runtime.zip",
+        "speech/tinyasr/silero_vad.onnx.gz",
+        "speech/tinyasr/tinylid.bin.gz",
+        "speech/tinyasr/tinypar.tpar.gz",
     ] {
         let _ = fs::remove_file(candidate.join(relative));
+    }
+    if let Some(pack) = name.strip_prefix("tinyasr:") {
+        let _ = fs::remove_file(candidate.join(format!("speech/tinyasr/{pack}.tzf.gz")));
     }
     Ok(())
 }
@@ -664,6 +880,39 @@ fn verify_candidate(config: &serde_json::Value, name: &str) -> Result<(), String
     } else {
         None
     };
+    let tinyasr = if let Some(pack) = name.strip_prefix("tinyasr:") {
+        let entry = config["tinyasrModels"]
+            .get(pack)
+            .filter(|v| v.is_object())
+            .unwrap_or(&config["tinyasr"]);
+        let model = entry["model"]
+            .as_str()
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+            .ok_or("Candidate TinyASR model missing")?;
+        let vad = entry["vad"]
+            .as_str()
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+            .ok_or("Candidate TinyASR voice detector missing")?;
+        let lid = entry["lid"]
+            .as_str()
+            .map(PathBuf::from)
+            .filter(|p| p.is_file());
+        let para = entry["para"]
+            .as_str()
+            .map(PathBuf::from)
+            .filter(|p| p.is_file());
+        Some(desktop_core::TinyAsrConfig {
+            model,
+            vad,
+            lid,
+            para,
+            language: None,
+        })
+    } else {
+        None
+    };
     let config = desktop_core::WhisperConfig {
         binary: config["binary"]
             .as_str()
@@ -674,6 +923,7 @@ fn verify_candidate(config: &serde_json::Value, name: &str) -> Result<(), String
         vad_model: None,
         language: "en".into(),
         sherpa,
+        tinyasr,
     };
     // One second of silent PCM verifies actual model loading and inference, without
     // recording the user's microphone or retaining any user audio.
@@ -762,6 +1012,9 @@ fn install_candidate(
     }
     if name == "parakeet" {
         return install_parakeet(&root, &client, report);
+    }
+    if let Some(pack) = name.strip_prefix("tinyasr:") {
+        return install_tinyasr(&root, pack, &client, report);
     }
     let cli_name = if cfg!(windows) {
         "whisper-cli.exe"
@@ -1012,7 +1265,36 @@ mod tests {
             |_, _, _| {}
         )
         .is_err());
+        assert!(install_into(
+            dir.path().join("speech"),
+            "tinyasr:../../escape",
+            |_, _, _| {}
+        )
+        .is_err());
+        assert!(install_into(
+            dir.path().join("speech"),
+            "tinyasr:nonexistent",
+            |_, _, _| {}
+        )
+        .is_err());
         assert!(!dir.path().join("speech").exists());
+    }
+    #[test]
+    fn extract_gz_unpacks_bounded_payload_and_rejects_oversized() {
+        use flate2::{write::GzEncoder, Compression};
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("sample.tzf.gz");
+        let output = dir.path().join("sample.tzf");
+        let payload = b"tinyasr-verified-payload".repeat(32);
+        let mut encoder =
+            GzEncoder::new(fs::File::create(&archive).unwrap(), Compression::default());
+        encoder.write_all(&payload).unwrap();
+        encoder.finish().unwrap();
+        assert!(extract_gz(&archive, &output, 64).is_err());
+        assert!(!output.exists());
+        assert!(!output.with_extension("part").exists());
+        extract_gz(&archive, &output, 4096).unwrap();
+        assert_eq!(fs::read(&output).unwrap(), payload);
     }
     #[test]
     fn failed_candidate_preserves_active_speech_configuration_and_downloads() {

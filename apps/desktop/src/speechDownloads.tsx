@@ -110,9 +110,11 @@ export function SpeechDownloadDock() {
           <strong>
             {download.engine.startsWith("kokoro")
               ? "Character voice"
-              : download.engine.startsWith("parakeet")
-                ? "Parakeet"
-                : "Speech recognition"}
+              : download.engine.startsWith("tinyasr")
+                ? "TinyASR"
+                : download.engine.startsWith("parakeet")
+                  ? "Parakeet"
+                  : "Speech recognition"}
           </strong>
           <small>{download.stage}</small>
         </div>

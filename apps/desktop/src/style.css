@@ -1964,8 +1964,141 @@ kbd {
 .motion-proud {
   animation: luna-celebrate 2.5s ease-in-out infinite;
 }
+.motion-surprised {
+  animation: luna-surprised 1.2s ease-in-out infinite;
+}
+.motion-crying {
+  animation: luna-cry 2.6s ease-in-out infinite;
+}
+.motion-determined {
+  animation: luna-determined 3.2s ease-in-out infinite;
+}
+.motion-bored {
+  animation: luna-bored 6s ease-in-out infinite;
+}
+.motion-nervous {
+  animation: luna-nervous 1.9s ease-in-out infinite;
+}
+.motion-relieved {
+  animation: luna-relieved 4.2s ease-in-out infinite;
+}
+.motion-embarrassed {
+  animation: luna-shy 2.2s ease-in-out infinite;
+}
+.luna-model.is-speaking > .luna-sprite {
+  transform: translateY(calc(var(--mouth, 0) * -4px))
+    scaleY(calc(1 + var(--mouth, 0) * 0.025));
+  filter: drop-shadow(
+    0 8px calc(10px + var(--mouth, 0) * 16px) rgba(243, 173, 154, 0.25)
+  );
+  transition:
+    transform 80ms ease-out,
+    filter 120ms ease-out;
+}
 .effect-playful span {
   color: #f7c8ff;
+}
+.effect-alert span {
+  color: #ffd166;
+  font-size: 28px;
+  font-weight: 700;
+}
+.effect-voice span {
+  color: #f3ad9a;
+  font-size: 32px;
+  left: calc(74% + var(--effect-index) * 8%);
+  top: calc(34% - var(--effect-index) * 4%);
+  animation-duration: 1.4s;
+}
+.effect-bored span {
+  color: #b7b9cc;
+  font-size: 26px;
+  top: 20%;
+}
+.effect-sweat span {
+  color: #7dd3fc;
+  font-size: 20px;
+  left: calc(68% + var(--effect-index) * 6%);
+  top: 22%;
+  animation-direction: reverse;
+}
+.effect-relieved span {
+  color: #a7f3d0;
+  font-size: 24px;
+  left: calc(66% + var(--effect-index) * 7%);
+}
+.effect-blush span {
+  color: #ff9ab5;
+  font-size: 16px;
+  font-weight: 700;
+  top: 32%;
+  left: calc(20% + var(--effect-index) * 26%);
+}
+.effect-tears span {
+  color: #75d5ff;
+  font-size: 18px;
+  animation-direction: reverse;
+}
+.effect-focus span {
+  color: #fde68a;
+  font-size: 22px;
+}
+@keyframes luna-surprised {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  20% {
+    transform: translateY(-9px) scale(1.03);
+  }
+  50% {
+    transform: translateY(0) scale(0.99);
+  }
+}
+@keyframes luna-cry {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.8deg);
+  }
+  50% {
+    transform: translateY(3px) rotate(0.8deg);
+  }
+}
+@keyframes luna-determined {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.015);
+  }
+}
+@keyframes luna-bored {
+  0%,
+  100% {
+    transform: rotate(-1.5deg) translateY(0);
+  }
+  50% {
+    transform: rotate(0.5deg) translateY(3px);
+  }
+}
+@keyframes luna-nervous {
+  0%,
+  100% {
+    transform: translateX(-1.5px);
+  }
+  50% {
+    transform: translateX(1.5px);
+  }
+}
+@keyframes luna-relieved {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.01);
+  }
 }
 .mode-focus {
   animation-duration: 8s;

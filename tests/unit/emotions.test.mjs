@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { vrmFace } from "../../packages/character/expressions.ts";
+import { vrmFace, vrmEffect } from "../../packages/character/expressions.ts";
+import { moods as allMoods } from "../../packages/character/index.ts";
 import { desktopIntent } from "../../packages/shared-schemas/desktop-intent.ts";
 test("expressive faces use distinct blends rather than duplicate mood presets", () => {
   const moods = [
@@ -23,6 +24,10 @@ test("expressive faces use distinct blends rather than duplicate mood presets", 
     "sleeping",
     "celebrating",
     "excited",
+    "bored",
+    "nervous",
+    "relieved",
+    "embarrassed",
   ];
   assert.equal(
     new Set(moods.map((m) => JSON.stringify(vrmFace(m)))).size,
@@ -30,6 +35,10 @@ test("expressive faces use distinct blends rather than duplicate mood presets", 
   );
   assert.ok(vrmFace("crying").sad > vrmFace("sad").sad);
   assert.ok(vrmFace("sleeping").blinkLeft > 0.5);
+  for (const m of ["bored", "nervous", "relieved", "embarrassed"]) {
+    assert.ok(allMoods.includes(m), `${m} missing from controller moods`);
+    assert.ok(vrmEffect(m), `${m} missing VRM effect`);
+  }
 });
 test("natural freedom requests resume automatic behavior", () => {
   for (const text of [
