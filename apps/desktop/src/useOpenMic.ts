@@ -20,6 +20,7 @@ export function useOpenMic(
   enabled: boolean,
   paused: boolean,
   characterSpeaking: boolean,
+  thinking: boolean,
   onPartial: (text: string) => void,
   onFinal: (text: string) => void,
   onError: (text: string) => void,
@@ -40,14 +41,22 @@ export function useOpenMic(
   prefs.current = preferences;
   const talking = useRef(false);
   talking.current = characterSpeaking;
+  const isThinking = useRef(false);
+  isThinking.current = thinking;
   const [working, setWorking] = useState(false);
   const [hearing, setHearing] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [rearming, setRearming] = useState(false);
   const [restart, setRestart] = useState(0);
   useEffect(() => {
-    if (!enabled || paused) return;
+    if (!enabled || paused) {
+      setReady(false);
+      return;
+    }
     let stopped = false,
       finishing = false,
       transcribing = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let stream: MediaStream | undefined,
       context: AudioContext | undefined,
       processor: AudioNode | undefined;
@@ -59,6 +68,10 @@ export function useOpenMic(
     let pending: Promise<void> = Promise.resolve();
     let transcript = "";
     const cleanup = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
       processor?.disconnect();
       micMeter.level = 0;
       stream?.getTracks().forEach((track) => track.stop());
@@ -66,6 +79,7 @@ export function useOpenMic(
       processor = undefined;
       stream = undefined;
       context = undefined;
+      if (!stopped) setReady(false);
     };
     const snapshot = async (
       frames: Float32Array[],
@@ -119,10 +133,21 @@ export function useOpenMic(
             callbacks.current.onError(
               "Recording limit reached. Your words are saved in the draft; review and send when ready.",
             );
-          } else if (final) callbacks.current.onFinal(final);
-          else setRestart((n) => n + 1);
+          } else {
+            if (final) callbacks.current.onFinal(final);
+            // Always re-arm the microphone so the green indicator stays truthful
+            // and follow-up speech or steering is captured immediately.
+            setRearming(true);
+            setRestart((n) => n + 1);
+          }
         } catch (e) {
-          if (!stopped) callbacks.current.onError(String(e));
+          if (!stopped) {
+            callbacks.current.onError(String(e));
+            setRearming(true);
+            retryTimer = setTimeout(() => {
+              if (!stopped) setRestart((n) => n + 1);
+            }, 350);
+          }
         } finally {
           if (!stopped) setWorking(false);
         }
@@ -174,8 +199,9 @@ export function useOpenMic(
             started = true;
             setHearing(true);
             lastSnapshot = now;
-            // Talking over the character interrupts her.
-            if (talking.current) callbacks.current.onInterrupt();
+            // Talking over the character interrupts her; talking while she thinks steers her.
+            if (talking.current || isThinking.current)
+              callbacks.current.onInterrupt();
             // Prepend the pre-roll so the first word is not clipped.
             for (const early of vad!.takePreRoll()) {
               chunks.push(early);
@@ -228,8 +254,12 @@ export function useOpenMic(
         source.connect(processor);
         processor.connect(muted);
         muted.connect(context.destination);
+        setRearming(false);
+        setReady(true);
       } catch (e) {
         cleanup();
+        setRearming(false);
+        setReady(false);
         if (!stopped)
           callbacks.current.onError(`Microphone unavailable: ${String(e)}`);
       }
@@ -241,6 +271,7 @@ export function useOpenMic(
       callbacks.current.onPartial("");
       setHearing(false);
       setWorking(false);
+      setReady(false);
     };
   }, [
     enabled,
@@ -254,12 +285,15 @@ export function useOpenMic(
     preferences.noiseSuppression,
     preferences.autoGainControl,
   ]);
+  const live = enabled && !paused && (ready || working || rearming);
   const phase: MicPhase = !enabled
     ? "off"
     : working
       ? "transcribing"
       : hearing && !paused
         ? "hearing"
-        : "listening";
-  return { working, phase, finish: () => finishCurrent.current?.() };
+        : (ready || rearming) && !paused
+          ? "listening"
+          : "off";
+  return { working, live, phase, finish: () => finishCurrent.current?.() };
 }

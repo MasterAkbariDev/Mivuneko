@@ -434,11 +434,24 @@ export function ComputerSession({
     const stop = () => {
       void end();
     };
+    const steer = (event: Event) => {
+      const note = (event as CustomEvent<string>).detail;
+      if (typeof note === "string" && note.trim()) {
+        setLog((old) => [
+          ...old,
+          { title: "Live steering", detail: note.trim(), ok: true },
+        ]);
+        setWorkLabel("Adjusting plan…");
+      }
+    };
     window.addEventListener("mivuneko-computer-stop", stop);
+    window.addEventListener("mivuneko-computer-steer", steer);
     return () => {
       disposed = true;
       generation.current++;
       window.removeEventListener("mivuneko-computer-stop", stop);
+      window.removeEventListener("mivuneko-computer-steer", steer);
+      void call("overlay_hide").catch(() => {});
       if (pendingLaunch.current) {
         void broker.resolveLaunch(pendingLaunch.current, false).catch(() => {});
         pendingLaunch.current = "";
@@ -464,6 +477,7 @@ export function ComputerSession({
       question: "",
     });
     onContext?.(observedContext.current);
+    await call("overlay_hide").catch(() => {});
     await call("computer_stop").catch(() => {});
   }
   function stale(e: unknown) {
@@ -497,6 +511,7 @@ export function ComputerSession({
           if (ticket !== generation.current) return;
           setDone(plan.action.kind === "finish");
           record(plan);
+          await call("overlay_hide").catch(() => {});
           await call("computer_stop");
           active.current = "";
           if (ticket === generation.current) {
@@ -539,6 +554,38 @@ export function ComputerSession({
           });
           return;
         }
+        if (plan.action.kind === "guide") {
+          await call("computer_act", {
+            sessionId: id,
+            revision: plan.revision,
+            interactive: interactive.current,
+          });
+          if (ticket !== generation.current) return;
+          await call("overlay_show", {
+            payload: {
+              mode: "guidance",
+              status: plan.action.reason || "Follow the highlighted step",
+              hint: "Speak to steer · Esc × 2 to stop",
+              callouts: plan.action.callouts ?? [],
+            },
+          }).catch(() => {});
+          record(plan, { text: plan.action.reason });
+          if (plan.action.reason) onProgress?.(plan.action.reason);
+          setProposal(null);
+          await new Promise((r) => setTimeout(r, 2200));
+          continue;
+        }
+        await call("overlay_show", {
+          payload: {
+            mode:
+              settings.current.automationMode === "guidance"
+                ? "guidance"
+                : "action",
+            status: actionLabel(plan.action),
+            hint: "Speak to steer · Esc × 2 to stop",
+            callouts: [],
+          },
+        }).catch(() => {});
         try {
           const result = await call("computer_act", {
             sessionId: id,
@@ -605,6 +652,7 @@ export function ComputerSession({
         model: p.ollamaModel,
         background: true,
         reviewMode: settings.current.actionReview,
+        mode: settings.current.automationMode,
       });
       if (ticket !== generation.current) {
         await call("computer_stop");

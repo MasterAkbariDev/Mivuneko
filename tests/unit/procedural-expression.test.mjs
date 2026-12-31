@@ -1,0 +1,110 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  gestureConfig,
+  sanitizeBones,
+  sanitizeFace,
+  sampleGesturePose,
+} from "../../packages/shared-schemas/procedural-gesture.ts";
+import { parseCompanionActions } from "../../packages/shared-schemas/pet-actions.ts";
+import { takeCompletedSentences } from "../../packages/shared-schemas/sentence-stream.ts";
+
+test("free-form bone and morph inputs clamp to safe anatomical bounds", () => {
+  const bones = sanitizeBones({
+    head: [5, -5, 0.2],
+    leftUpperArm: [0, 0, -99],
+    leftIndexDistal: [0, 0, 10],
+    evilScript: [1, 1, 1],
+    neck: [NaN, 0.2, 0],
+  });
+  assert.deepEqual(bones?.head, [0.7, -1, 0.2]);
+  assert.deepEqual(bones?.leftUpperArm, [0, 0, -2.1]);
+  assert.deepEqual(bones?.leftIndexDistal, [0, 0, 1.5]);
+  assert.equal(bones?.evilScript, undefined);
+  assert.equal(bones?.neck, undefined);
+
+  const face = sanitizeFace({
+    happy: 1.8,
+    blinkLeft: -0.5,
+    ou: 0.4,
+    unknownMorph: 1,
+  });
+  assert.deepEqual(face, { happy: 1, blinkLeft: 0, ou: 0.4 });
+});
+
+test("free-form gesture and pose actions parse without requiring legacy presets", () => {
+  const now = 1000;
+  const g = gestureConfig(
+    {
+      bones: { head: [0.1, 0.2, 0.15] },
+      face: { happy: 0.8, lookRight: 0.5 },
+      gaze: "right",
+      duration: 6,
+      breathing: 1.4,
+      sway: 0.3,
+    },
+    now,
+  );
+  assert.ok(g);
+  assert.equal(g.arms, "rest");
+  assert.equal(g.head, "neutral");
+  assert.equal(g.gaze, "right");
+  assert.equal(g.breathing, 1.4);
+
+  const parsed = parseCompanionActions([
+    {
+      kind: "pose",
+      duration: 4,
+      bones: { head: [0, 0.3, 0.1] },
+      face: { surprised: 0.7 },
+      keyframes: [
+        { at: 0, bones: { head: [0, 0, 0] }, face: { happy: 0 } },
+        { at: 1, bones: { head: [0, 0.4, 0.2] }, face: { happy: 1 } },
+      ],
+    },
+  ]);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].kind, "gesture");
+});
+
+test("sampleGesturePose smoothly interpolates keyframes and fades out", () => {
+  const g = gestureConfig(
+    {
+      duration: 4,
+      intensity: 1,
+      keyframes: [
+        { at: 0, bones: { head: [0, 0, 0] }, face: { happy: 0 }, gaze: "left" },
+        {
+          at: 1,
+          bones: { head: [0.2, 0.4, 0] },
+          face: { happy: 1 },
+          gaze: "right",
+        },
+      ],
+    },
+    1000,
+  );
+  assert.ok(g);
+  const mid = sampleGesturePose(g, 3000);
+  assert.ok(mid);
+  assert.ok(Math.abs(mid.bones.head[1] - 0.2) < 0.02);
+  assert.ok(Math.abs(mid.face.happy - 0.5) < 0.02);
+  assert.equal(sampleGesturePose(g, 5500), null);
+});
+
+test("takeCompletedSentences streams complete prose without cutting words or code", () => {
+  const first = takeCompletedSentences(
+    "Hey there, glad you asked! Let me think about the next",
+    0,
+    false,
+  );
+  assert.deepEqual(first.sentences, ["Hey there, glad you asked!"]);
+  const withCode = takeCompletedSentences(
+    "Here is the idea. ```js\nconsole.log(1);\n```",
+    0,
+    false,
+  );
+  assert.deepEqual(withCode.sentences, ["Here is the idea."]);
+  const flushed = takeCompletedSentences("Here is the idea. Done", 18, true);
+  assert.deepEqual(flushed.sentences, ["Done"]);
+});

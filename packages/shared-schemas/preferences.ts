@@ -104,6 +104,7 @@ export interface Preferences {
   approvalMode: "ask" | "auto" | "deny";
   computerApproval: "automatic" | "review";
   actionReview: "auto" | "bypass";
+  automationMode: "action" | "guidance";
   rememberHistory: boolean;
   character: CharacterId;
   movement: "stationary" | "roaming";
@@ -178,6 +179,7 @@ export const defaults: Preferences = {
   approvalMode: "ask",
   computerApproval: "automatic",
   actionReview: "auto",
+  automationMode: "action",
   rememberHistory: false,
   character: "luna",
   movement: "stationary",
@@ -402,6 +404,7 @@ export function parsePreferences(raw: unknown): Preferences {
       : "en",
     appLaunching: p.appLaunching !== false,
     actionReview: p.actionReview === "bypass" ? "bypass" : "auto",
+    automationMode: p.automationMode === "guidance" ? "guidance" : "action",
     computerApproval: p.computerApproval === "review" ? "review" : "automatic",
     approvalMode:
       p.approvalMode === "auto" || p.approvalMode === "deny"

@@ -48,7 +48,65 @@ export function CharacterStudio({
   const [arms, setArms] = useState("wave"),
     [head, setHead] = useState("nod"),
     [strength, setStrength] = useState(0.65),
-    [tempo, setTempo] = useState(1);
+    [tempo, setTempo] = useState(1),
+    [headPitch, setHeadPitch] = useState(0),
+    [headYaw, setHeadYaw] = useState(0),
+    [headTilt, setHeadTilt] = useState(0),
+    [armLift, setArmLift] = useState(0),
+    [morphHappy, setMorphHappy] = useState(0),
+    [morphSurprised, setMorphSurprised] = useState(0),
+    [morphSad, setMorphSad] = useState(0),
+    [morphAngry, setMorphAngry] = useState(0),
+    [sculptGaze, setSculptGaze] = useState<
+      "camera" | "left" | "right" | "up" | "down" | "away"
+    >("camera");
+  function applySculptPose(
+    next: Partial<{
+      headPitch: number;
+      headYaw: number;
+      headTilt: number;
+      armLift: number;
+      morphHappy: number;
+      morphSurprised: number;
+      morphSad: number;
+      morphAngry: number;
+      sculptGaze: "camera" | "left" | "right" | "up" | "down" | "away";
+    }> = {},
+  ) {
+    const hp = next.headPitch ?? headPitch;
+    const hy = next.headYaw ?? headYaw;
+    const ht = next.headTilt ?? headTilt;
+    const al = next.armLift ?? armLift;
+    const mh = next.morphHappy ?? morphHappy;
+    const ms = next.morphSurprised ?? morphSurprised;
+    const md = next.morphSad ?? morphSad;
+    const ma = next.morphAngry ?? morphAngry;
+    const gz = next.sculptGaze ?? sculptGaze;
+    cancelCompanionTask();
+    updatePreferences({
+      petGesture: gestureConfig({
+        arms: "rest",
+        head: "neutral",
+        intensity: 1,
+        tempo: 1,
+        duration: 12,
+        gaze: gz,
+        bones: {
+          head: [hp, hy, ht],
+          rightUpperArm: [0, 0, 1.35 - al * 1.4],
+          leftUpperArm: [0, 0, -1.35 + al * 1.4],
+        },
+        face: {
+          happy: mh,
+          surprised: ms,
+          sad: md,
+          angry: ma,
+        },
+      }),
+      petMode: "stand",
+      petExpression: "auto",
+    });
+  }
   function playGesture(nextArms = arms, nextHead = head) {
     cancelCompanionTask();
     updatePreferences({
@@ -327,6 +385,170 @@ export function CharacterStudio({
                     onClick={() => updatePreferences({ petGesture: null })}
                   >
                     Stop gesture
+                  </button>
+                </div>
+              </div>
+            </details>
+            <details className="gesture-options">
+              <summary>Pose &amp; morph sculptor</summary>
+              <div className="gesture-composer">
+                <label>
+                  Head pitch · {headPitch.toFixed(2)} rad
+                  <RangeSlider
+                    aria-label="Head pitch"
+                    min="-0.6"
+                    max="0.6"
+                    step="0.05"
+                    value={headPitch}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setHeadPitch(v);
+                      applySculptPose({ headPitch: v });
+                    }}
+                  />
+                </label>
+                <label>
+                  Head yaw · {headYaw.toFixed(2)} rad
+                  <RangeSlider
+                    aria-label="Head yaw"
+                    min="-0.8"
+                    max="0.8"
+                    step="0.05"
+                    value={headYaw}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setHeadYaw(v);
+                      applySculptPose({ headYaw: v });
+                    }}
+                  />
+                </label>
+                <label>
+                  Head tilt · {headTilt.toFixed(2)} rad
+                  <RangeSlider
+                    aria-label="Head tilt"
+                    min="-0.5"
+                    max="0.5"
+                    step="0.05"
+                    value={headTilt}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setHeadTilt(v);
+                      applySculptPose({ headTilt: v });
+                    }}
+                  />
+                </label>
+                <label>
+                  Arm lift · {Math.round(armLift * 100)}%
+                  <RangeSlider
+                    aria-label="Arm lift"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={armLift}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setArmLift(v);
+                      applySculptPose({ armLift: v });
+                    }}
+                  />
+                </label>
+                <label>
+                  Happy morph · {Math.round(morphHappy * 100)}%
+                  <RangeSlider
+                    aria-label="Happy morph"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={morphHappy}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setMorphHappy(v);
+                      applySculptPose({ morphHappy: v });
+                    }}
+                  />
+                </label>
+                <label>
+                  Surprised morph · {Math.round(morphSurprised * 100)}%
+                  <RangeSlider
+                    aria-label="Surprised morph"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={morphSurprised}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setMorphSurprised(v);
+                      applySculptPose({ morphSurprised: v });
+                    }}
+                  />
+                </label>
+                <label>
+                  Sad morph · {Math.round(morphSad * 100)}%
+                  <RangeSlider
+                    aria-label="Sad morph"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={morphSad}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setMorphSad(v);
+                      applySculptPose({ morphSad: v });
+                    }}
+                  />
+                </label>
+                <label>
+                  Angry morph · {Math.round(morphAngry * 100)}%
+                  <RangeSlider
+                    aria-label="Angry morph"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={morphAngry}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setMorphAngry(v);
+                      applySculptPose({ morphAngry: v });
+                    }}
+                  />
+                </label>
+                <label>
+                  Gaze target
+                  <CustomSelect
+                    aria-label="Sculpt gaze target"
+                    value={sculptGaze}
+                    onChange={(e) => {
+                      const v = e.target.value as typeof sculptGaze;
+                      setSculptGaze(v);
+                      applySculptPose({ sculptGaze: v });
+                    }}
+                  >
+                    {["camera", "left", "right", "up", "down", "away"].map(
+                      (v) => (
+                        <option key={v} value={v}>
+                          {v.charAt(0).toUpperCase() + v.slice(1)}
+                        </option>
+                      ),
+                    )}
+                  </CustomSelect>
+                </label>
+                <div className="gesture-playback">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeadPitch(0);
+                      setHeadYaw(0);
+                      setHeadTilt(0);
+                      setArmLift(0);
+                      setMorphHappy(0);
+                      setMorphSurprised(0);
+                      setMorphSad(0);
+                      setMorphAngry(0);
+                      setSculptGaze("camera");
+                      updatePreferences({ petGesture: null });
+                    }}
+                  >
+                    Reset pose
                   </button>
                 </div>
               </div>

@@ -61,7 +61,7 @@ def run(req):
         if fast_model is None or fast_config!=signature:
             lexicons=",".join(str(p) for p in sorted(folder.glob("lexicon-*.txt")))
             kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(model=str(folder/"model.onnx"),voices=req["voices"],tokens=str(folder/"tokens.txt"),data_dir=str(folder/"espeak-ng-data"),lexicon=lexicons)
-            fast_model=sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(kokoro=kokoro,num_threads=4,provider="cpu"),max_num_sentences=1))
+            fast_model=sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(kokoro=kokoro,num_threads=min(6,max(2,os.cpu_count() or 4)),provider="cpu"),max_num_sentences=1))
             fast_config=signature
         audio=fast_model.generate(req["text"],sid=int(req["speaker"]),speed=float(req["speed"]))
         wav=io.BytesIO();sf.write(wav,audio.samples,audio.sample_rate,format="WAV",subtype="PCM_16")

@@ -80,7 +80,9 @@ test.beforeEach(async ({ page }, testInfo) => {
                   : "I don't see an open vscode window. It could be running without a visible window.",
               };
             }
-            if (/wikipedia|search solar|description in browser/i.test(args.task))
+            if (
+              /wikipedia|search solar|description in browser/i.test(args.task)
+            )
               return {
                 ...base,
                 kind: "browser",

@@ -876,3 +876,186 @@
   line-height: 1.3;
   margin: 0;
 }
+
+/* v2.0 redesign tokens and layout polish (from redesign concept board). */
+:root {
+  --bg: #0c0e15;
+  --surface: #141824;
+  --elevated: #1c2233;
+  --primary: #a78bfa;
+  --accent: #34d399;
+  --amber: #fbbf24;
+  --border: rgba(255, 255, 255, 0.08);
+}
+
+/* Unified horizontal pill tabs in Settings — eliminates the cramped double sidebar. */
+.shell .settings-home {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  align-items: stretch;
+}
+.shell .settings-tabs {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  position: static;
+  padding: 5px;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(20, 24, 36, 0.85);
+  width: fit-content;
+  max-width: 100%;
+}
+.shell .settings-tabs button {
+  justify-content: center;
+  min-height: 34px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.shell .settings-tabs button:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+.shell .settings-tabs button[aria-pressed="true"] {
+  background: rgba(167, 139, 250, 0.2);
+  color: #efeaff;
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.42);
+}
+.shell .settings-content {
+  width: 100%;
+  max-width: 980px;
+}
+
+/* Skydive mode pill in Conversations header. */
+.skydive-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  background: rgba(167, 139, 250, 0.12);
+  color: #e9e1ff;
+  cursor: pointer;
+}
+.skydive-mode-pill.is-guidance {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(251, 191, 36, 0.12);
+  color: #fef3c7;
+}
+.skydive-mode-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #a78bfa;
+  box-shadow: 0 0 8px rgba(167, 139, 250, 0.7);
+}
+.skydive-mode-pill.is-guidance .skydive-mode-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.7);
+}
+
+/* Starter suggestion cards in empty Conversations studio. */
+.starter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 680px;
+  margin: 18px 0 8px;
+}
+@media (max-width: 760px) {
+  .starter-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.shell .starter-card {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  text-align: left;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: linear-gradient(
+    180deg,
+    rgba(28, 34, 51, 0.72),
+    rgba(20, 24, 36, 0.85)
+  );
+  transition:
+    border-color 160ms ease,
+    transform 160ms ease,
+    background 160ms ease;
+}
+.shell .starter-card:hover {
+  border-color: rgba(167, 139, 250, 0.48);
+  background: rgba(34, 40, 62, 0.92);
+  transform: translateY(-1px);
+}
+.shell .starter-card.is-amber:hover {
+  border-color: rgba(251, 191, 36, 0.5);
+}
+.starter-card .icon {
+  grid-row: span 2;
+  color: #a78bfa;
+}
+.starter-card.is-amber .icon {
+  color: #fbbf24;
+}
+.starter-card strong {
+  font-size: 13px;
+  color: var(--text);
+}
+.starter-card small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+/* Live steering indicator strip above composer during thinking or active automation. */
+.live-steer-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin: 0 0 8px 4px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(20, 24, 36, 0.92);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #d1fae5;
+  font-size: 12px;
+}
+.steer-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+}
+.steer-kbd {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* Glassmorphic floating desktop pet dock. */
+.pet-dock {
+  background: rgba(15, 18, 28, 0.82) !important;
+  backdrop-filter: blur(18px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45) !important;
+}

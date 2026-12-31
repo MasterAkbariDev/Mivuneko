@@ -1,0 +1,6 @@
+{
+  "identifier": "overlay-window",
+  "description": "Click-through screen guidance overlay. Event-only; zero privileged commands.",
+  "windows": ["overlay"],
+  "permissions": ["core:event:default"]
+}

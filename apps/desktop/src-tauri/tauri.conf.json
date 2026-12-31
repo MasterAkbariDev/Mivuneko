@@ -50,6 +50,21 @@
         "skipTaskbar": true,
         "visible": false,
         "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows"
+      },
+      {
+        "label": "overlay",
+        "title": "Mivuneko guidance overlay",
+        "url": "index.html?view=overlay",
+        "width": 1280,
+        "height": 720,
+        "resizable": false,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "visible": false
       }
     ],
     "security": {

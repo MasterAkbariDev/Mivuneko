@@ -9,6 +9,7 @@ import {
   vrmEffect,
   blinkAmount,
 } from "../../../packages/character/expressions.ts";
+import { sampleGesturePose } from "../../../packages/shared-schemas/procedural-gesture.ts";
 interface Props {
   expressionMap?: Record<string, Record<string, number>>;
   state: CharacterState;
@@ -350,7 +351,8 @@ export function CharacterScene({
       const blink = blinkAmount(phase, quiet);
       if (vrm) {
         const ex = vrm.expressionManager;
-        const face =
+        const sampled = quiet ? null : sampleGesturePose(s.gesture);
+        const baseFace =
           expressionMapRef.current?.[s.expression] ?? vrmFace(s.expression);
         for (const name of [
           "happy",
@@ -358,17 +360,50 @@ export function CharacterScene({
           "angry",
           "surprised",
           "relaxed",
+          "neutral",
           "blinkLeft",
           "blinkRight",
+          "lookUp",
+          "lookDown",
+          "lookLeft",
+          "lookRight",
         ]) {
-          const target = Math.min(1, (face[name] ?? 0) * 1.4);
+          const override = sampled?.face[name];
+          const base = Math.min(1, (baseFace[name] ?? 0) * 1.4);
+          const target =
+            override !== undefined && sampled
+              ? THREE.MathUtils.lerp(base, override, sampled.envelope)
+              : base;
           ex?.setValue(
             name,
             THREE.MathUtils.damp(ex.getValue(name) ?? 0, target, 12, delta),
           );
         }
-        ex?.setValue("blink", s.body === "sleep" ? 1 : blink);
-        ex?.setValue("aa", s.mouth);
+        const customBlink =
+          sampled?.face.blink !== undefined
+            ? THREE.MathUtils.lerp(blink, sampled.face.blink, sampled.envelope)
+            : blink;
+        ex?.setValue("blink", s.body === "sleep" ? 1 : customBlink);
+        // Multi-vowel lip sync blended with optional direct face morph overrides.
+        const mouth = THREE.MathUtils.clamp(s.mouth, 0, 1);
+        const syllables = {
+          aa: mouth * (0.45 + 0.55 * Math.max(0, Math.sin(phase * 7.2))),
+          ih: mouth * (0.35 + 0.55 * Math.max(0, Math.sin(phase * 9.1 + 1.4))),
+          ou: mouth * (0.28 + 0.5 * Math.max(0, Math.sin(phase * 5.7 + 2.8))),
+          ee: mouth * (0.25 + 0.45 * Math.max(0, Math.sin(phase * 8.3 + 4.1))),
+          oh: mouth * (0.32 + 0.5 * Math.max(0, Math.sin(phase * 6.4 + 0.7))),
+        };
+        for (const [vowel, value] of Object.entries(syllables)) {
+          const override = sampled?.face[vowel];
+          const target =
+            override !== undefined && sampled
+              ? THREE.MathUtils.lerp(value, override, sampled.envelope)
+              : value;
+          ex?.setValue(
+            vowel,
+            THREE.MathUtils.damp(ex.getValue(vowel) ?? 0, target, 18, delta),
+          );
+        }
         const head = vrm.humanoid.getNormalizedBoneNode("head");
         if (head) {
           head.getWorldPosition(headPosition);
@@ -377,13 +412,33 @@ export function CharacterScene({
             ? 0
             : Math.sin(phase * 0.43) * 0.045 + Math.sin(phase * 1.17) * 0.015;
           const saccadeY = quiet ? 0 : Math.cos(phase * 0.37) * 0.03;
+          let gx = headPosition.x + (quiet ? 0 : pointer.x * 0.65) + saccadeX;
+          let gy = headPosition.y + (quiet ? 0 : pointer.y * 0.4) + saccadeY;
+          if (sampled?.gaze && sampled.gaze !== "camera") {
+            const offset =
+              sampled.gaze === "left"
+                ? [-0.95, 0]
+                : sampled.gaze === "right"
+                  ? [0.95, 0]
+                  : sampled.gaze === "up"
+                    ? [0, 0.75]
+                    : sampled.gaze === "down"
+                      ? [0, -0.75]
+                      : [1.1, 0.25];
+            gx = THREE.MathUtils.lerp(
+              gx,
+              headPosition.x + offset[0],
+              sampled.envelope,
+            );
+            gy = THREE.MathUtils.lerp(
+              gy,
+              headPosition.y + offset[1],
+              sampled.envelope,
+            );
+          }
           gaze.position.lerp(
-            new THREE.Vector3(
-              headPosition.x + (quiet ? 0 : pointer.x * 0.65) + saccadeX,
-              headPosition.y + (quiet ? 0 : pointer.y * 0.4) + saccadeY,
-              headPosition.z + 2,
-            ),
-            0.08,
+            new THREE.Vector3(gx, gy, headPosition.z + 2),
+            0.09,
           );
         }
         animateVrm(vrm, s, phase, delta, quiet, dragRef.current);

@@ -26,6 +26,8 @@ pub struct Runtime {
     voice: Mutex<Option<Voice>>,
     pid: AtomicU32,
     speaking: AtomicBool,
+    qwen_loaded: AtomicBool,
+    qwen_active: AtomicBool,
     generation: AtomicU32,
 }
 pub fn terminate_owned(pid: u32) {
@@ -178,7 +180,12 @@ impl Runtime {
             .voices
             .clone()
             .unwrap_or_else(|| config.model_dir.join("voices.bin"));
-        let result=self.call(app,json!({"action":"speak_fast","fastModelDir":config.model_dir,"voices":voices,"text":text,"speaker":speaker,"speed":speed}),self.generation.load(Ordering::SeqCst))?;
+        let result = self.call(
+            app,
+            json!({"action":"speak_fast","fastModelDir":config.model_dir,"voices":voices,"text":text,"speaker":speaker,"speed":speed}),
+            self.generation.load(Ordering::SeqCst),
+            std::time::Duration::from_secs(30),
+        )?;
         base64::engine::general_purpose::STANDARD
             .decode(result["audio"].as_str().ok_or("No CPU speech returned")?)
             .map_err(|_| "Invalid CPU audio".into())
@@ -188,6 +195,7 @@ impl Runtime {
         app: &tauri::AppHandle,
         request: Value,
         generation: u32,
+        timeout: std::time::Duration,
     ) -> Result<Value, String> {
         let c = config(app)?;
         let mut voice = self
@@ -235,11 +243,7 @@ impl Runtime {
             let worker = voice.as_mut().unwrap();
             writeln!(worker.input, "{}", request).map_err(|e| e.to_string())?;
             worker.input.flush().map_err(|e| e.to_string())?;
-            let line = voice_line_with_deadline(
-                &mut worker.output,
-                worker.child.id(),
-                std::time::Duration::from_secs(240),
-            )?;
+            let line = voice_line_with_deadline(&mut worker.output, worker.child.id(), timeout)?;
             if line.len() > 24_000_000 {
                 return Err("Voice audio exceeded its limit".into());
             }
@@ -260,10 +264,14 @@ impl Runtime {
                 let _ = worker.child.wait();
             }
             self.pid.store(0, Ordering::SeqCst);
+            self.qwen_loaded.store(false, Ordering::SeqCst);
         }
         result
     }
     pub fn unload_voice(&self) -> Result<(), String> {
+        if !self.qwen_loaded.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         let mut voice = self.voice.lock().map_err(|_| "Voice runtime busy")?;
         let result = (|| -> Result<(), String> {
             if let Some(worker) = voice.as_mut() {
@@ -295,12 +303,23 @@ impl Runtime {
             }
             self.pid.store(0, Ordering::SeqCst);
         }
+        self.qwen_loaded.store(false, Ordering::SeqCst);
         Ok(())
     }
+    pub fn cancel_playback(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        // Only terminate the worker when Qwen GPU synthesis is active; keep warm CPU Kokoro alive.
+        if self.speaking.load(Ordering::SeqCst) && self.qwen_active.load(Ordering::SeqCst) {
+            terminate_owned(self.pid.swap(0, Ordering::SeqCst));
+            self.qwen_loaded.store(false, Ordering::SeqCst);
+        }
+    }
+    #[cfg(test)]
     pub fn cancel(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         if self.speaking.load(Ordering::SeqCst) {
             terminate_owned(self.pid.swap(0, Ordering::SeqCst));
+            self.qwen_loaded.store(false, Ordering::SeqCst);
         }
     }
 }
@@ -323,7 +342,7 @@ pub fn local_runtime_status(window: tauri::Window, app: tauri::AppHandle) -> Res
 }
 #[tauri::command]
 pub fn cancel_local_voice(runtime: tauri::State<'_, std::sync::Arc<Runtime>>) {
-    runtime.cancel();
+    runtime.cancel_playback();
 }
 #[tauri::command]
 pub async fn install_local_runtime(
@@ -473,8 +492,17 @@ pub async fn qwen_synthesize(
     tauri::async_runtime::spawn_blocking(move||{
         let c=config(&app)?;
         // The 12 GB device cannot keep both large model families resident reliably.
-        let _=reqwest::blocking::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(20)).build().and_then(|http|http.post("http://127.0.0.1:11434/api/generate").json(&json!({"model":ollama_model,"keep_alive":0})).send());
-        let result=runtime.call(&app,json!({"action":"speak","text":text,"mood":mood,"speaker":speaker,"language":language,"instruction":instruction,"modelDir":c.model_dir}),generation)?;
+        let _=reqwest::blocking::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(10)).build().and_then(|http|http.post("http://127.0.0.1:11434/api/generate").json(&json!({"model":ollama_model,"keep_alive":0})).send());
+        runtime.qwen_loaded.store(true, Ordering::SeqCst);
+        runtime.qwen_active.store(true, Ordering::SeqCst);
+        struct Reset<'a>(&'a AtomicBool);
+        impl Drop for Reset<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
+            }
+        }
+        let _guard = Reset(&runtime.qwen_active);
+        let result=runtime.call(&app,json!({"action":"speak","text":text,"mood":mood,"speaker":speaker,"language":language,"instruction":instruction,"modelDir":c.model_dir}),generation,std::time::Duration::from_secs(90))?;
         base64::engine::general_purpose::STANDARD.decode(result["audio"].as_str().ok_or("No local speech returned")?).map_err(|_|"Invalid local audio".into())
     }).await.map_err(|_|"Local voice worker failed")?
 }

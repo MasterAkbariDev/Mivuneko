@@ -9,7 +9,7 @@ export function parseCompanionActions(value: unknown): CompanionAction[] {
     if (!item || typeof item !== "object")
       throw Error("Invalid companion action");
     const a = item as Record<string, unknown>;
-    if (a.kind === "gesture") {
+    if (a.kind === "gesture" || a.kind === "pose") {
       const g = gestureConfig(a);
       if (!g) throw Error("Invalid procedural gesture");
       const { started, ...fields } = g;

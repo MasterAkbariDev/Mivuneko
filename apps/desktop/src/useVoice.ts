@@ -50,7 +50,16 @@ export function useVoice(
     timer = useRef<ReturnType<typeof setTimeout> | null>(null),
     frame = useRef(0),
     discard = useRef(false),
-    starting = useRef(false);
+    starting = useRef(false),
+    streamState = useRef<{
+      ticket: number;
+      analyser: AnalyserNode;
+      out: GainNode;
+      nextAt: number;
+      started: boolean;
+      chain: Promise<void>;
+      lastEnded?: Promise<void>;
+    } | null>(null);
   function prepare() {
     if (!context.current || context.current.state === "closed")
       context.current = new AudioContext();
@@ -112,6 +121,11 @@ export function useVoice(
     }
     phrases.current = [];
     cancelAnimationFrame(frame.current);
+    if (streamState.current) {
+      streamState.current.analyser.disconnect();
+      streamState.current.out.disconnect();
+      streamState.current = null;
+    }
     setRecording(false);
     setSpeaking(false);
     setPreparing(false);
@@ -649,6 +663,154 @@ export function useVoice(
       document.removeEventListener("visibilitychange", hidden);
     };
   }, []);
+  // Early sentence-level TTS streaming so speech starts before the LLM reply finishes.
+  function canStreamLocal() {
+    return (
+      isNative &&
+      !preferences.activePackId &&
+      preferences.renderer !== "custom-vrm" &&
+      (preferences.voiceProvider === "local" ||
+        preferences.voiceProvider === "system")
+    );
+  }
+  function queueSentence(
+    text: string,
+    volume: number,
+    emotion: Mood = "happy",
+  ) {
+    if (!canStreamLocal() || !text.trim()) return;
+    const character =
+      preferences.renderer === "sample-vrm" ? "haru" : preferences.character;
+    if (
+      !streamState.current ||
+      streamState.current.ticket !== generation.current
+    ) {
+      if (!context.current || context.current.state === "closed")
+        context.current = new AudioContext();
+      const audio = context.current;
+      void audio.resume();
+      const analyser = audio.createAnalyser();
+      const out = audio.createGain();
+      out.gain.value = volume;
+      analyser.connect(out);
+      out.connect(audio.destination);
+      streamState.current = {
+        ticket: generation.current,
+        analyser,
+        out,
+        nextAt: audio.currentTime + 0.03,
+        started: false,
+        chain: Promise.resolve(),
+      };
+    }
+    const session = streamState.current;
+    const ticket = session.ticket;
+    const system = preferences.voiceProvider === "system";
+    const identity = voiceIdentity(preferences);
+    const spoken = pronounce(
+      text,
+      pronunciationEntries(identity.pronunciations),
+    );
+    // Start synthesis immediately in parallel while chaining playback order.
+    const synthPromise = import("@tauri-apps/api/core").then(
+      async ({ invoke }) => {
+        if (!system && !packs.current.get(character)) {
+          packs.current.set(
+            character,
+            await invoke<VoicePack | null>("character_voice", {
+              character,
+            }).catch(() => null),
+          );
+        }
+        const pack: VoicePack | null | undefined = system
+          ? { engine: "kokoro", speed: 1, gain: 1 }
+          : packs.current.get(character);
+        if (!pack || ticket !== generation.current) return null;
+        const delivery = deliveryFor(emotion, pack);
+        const bytes = await invoke<number[]>(
+          system ? "synthesize_speech" : "synthesize_phrase",
+          {
+            style: preferences.localVoiceStyle,
+            language: preferences.localVoiceLanguage,
+            text: spoken,
+            character,
+            mood: emotion,
+            speed: delivery.speed,
+          },
+        );
+        if (ticket !== generation.current) return null;
+        const audio = context.current!;
+        const buffer = await audio.decodeAudioData(
+          new Uint8Array(bytes).buffer,
+        );
+        return { buffer, gain: delivery.gain };
+      },
+    );
+    synthPromise.catch(() => {});
+    session.chain = session.chain
+      .then(async () => {
+        const result = await synthPromise;
+        if (
+          !result ||
+          ticket !== generation.current ||
+          streamState.current !== session
+        )
+          return;
+        const audio = context.current!;
+        await audio.resume();
+        session.out.gain.value = volume * result.gain;
+        const node = audio.createBufferSource();
+        node.buffer = result.buffer;
+        node.connect(session.analyser);
+        const at = Math.max(audio.currentTime + 0.025, session.nextAt);
+        session.lastEnded = new Promise<void>((done) => {
+          node.onended = () => done();
+        });
+        node.start(at);
+        if (options.measureTurn) markTurn("turn.first_audio");
+        phrases.current.push(node);
+        session.nextAt = at + result.buffer.duration + 0.08;
+        if (!session.started) {
+          session.started = true;
+          setSpeaking(true);
+          setPreparing(false);
+          onMood("speaking");
+          const samples = new Float32Array(session.analyser.fftSize);
+          let shown = 0;
+          const animate = (now: number) => {
+            if (ticket !== generation.current) return;
+            if (now - shown > 60) {
+              session.analyser.getFloatTimeDomainData(samples);
+              publishPet("speaking", spoken, rms(samples), emotion);
+              shown = now;
+            }
+            frame.current = requestAnimationFrame(animate);
+          };
+          frame.current = requestAnimationFrame(animate);
+        }
+      })
+      .catch(() => {});
+  }
+  async function finishStream(fullText: string, emotion: Mood = "happy") {
+    const session = streamState.current;
+    if (!session) return;
+    const ticket = session.ticket;
+    await session.chain;
+    if (session.lastEnded) await session.lastEnded;
+    if (streamState.current === session) {
+      session.analyser.disconnect();
+      session.out.disconnect();
+      streamState.current = null;
+    }
+    if (ticket === generation.current) {
+      cancelAnimationFrame(frame.current);
+      phrases.current = [];
+      setSpeaking(false);
+      setPreparing(false);
+      onMood(emotion);
+      publishPet(emotion, fullText, 0);
+    }
+  }
   return {
     recording,
     speaking,
@@ -656,6 +818,9 @@ export function useVoice(
     record,
     finishRecording,
     speak,
+    queueSentence,
+    finishStream,
+    canStreamLocal,
     stop,
     prepare,
   };

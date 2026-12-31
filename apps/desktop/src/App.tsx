@@ -56,6 +56,7 @@ import { useOpenMic } from "./useOpenMic";
 import { MicButton } from "./MicButton";
 import { Markdown } from "./Markdown";
 import { speakable } from "../../../packages/shared-schemas/speech.ts";
+import { takeCompletedSentences } from "../../../packages/shared-schemas/sentence-stream.ts";
 import { setSpeechContext } from "./speechContext";
 import { loadHistory, saveHistory, clearHistory } from "./history";
 import {
@@ -198,6 +199,8 @@ export function App() {
   }, [preferences.appLaunching, preferences.approvalMode]);
   const controller = useRef<AbortController | null>(null);
   const turnActive = useRef(false);
+  const activeUserText = useRef("");
+  const steerBase = useRef("");
   const messageList = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = messageList.current;
@@ -217,8 +220,9 @@ export function App() {
     !!pending ||
       !historyReady ||
       !!screenRequest ||
-      (!preferences.bargeIn && (busy || voice.preparing)),
-    voice.speaking || voice.preparing || busy,
+      (!preferences.bargeIn && (voice.speaking || voice.preparing)),
+    voice.speaking || voice.preparing,
+    busy || taskRunning,
     setLiveTranscript,
     (text) => {
       void send(text);
@@ -231,7 +235,21 @@ export function App() {
       )
         setOpenMicActive(false);
     },
-    () => void interrupt(),
+    () => {
+      if (taskRunning) {
+        // Keep the computer task alive while listening to a live steering update.
+        void voice.stop();
+        setMood("listening");
+        return;
+      }
+      if (busy && !voice.speaking && !voice.preparing) {
+        steerBase.current = activeUserText.current || steerBase.current;
+        void interrupt(true);
+        setMood("listening");
+        return;
+      }
+      void interrupt();
+    },
     setInput,
   );
   useEffect(() => {
@@ -401,19 +419,45 @@ export function App() {
       await interrupt();
       return;
     }
-    if (
-      !text.trim() ||
-      busy ||
-      pending ||
-      screenRequest ||
-      !historyReady ||
-      turnActive.current
-    )
+    if (!text.trim() || pending || screenRequest || !historyReady) return;
+    if (taskRunning) {
+      if (text.length > 4000) {
+        setError("Messages are limited to 4000 characters.");
+        return;
+      }
+      setInput("");
+      setMessages((m) => [...m, { role: "user", text }]);
+      window.dispatchEvent(
+        new CustomEvent("mivuneko-computer-steer", { detail: text }),
+      );
+      if (isNative) {
+        void import("@tauri-apps/api/core")
+          .then(({ invoke }) => invoke("computer_steer", { steering: text }))
+          .catch(() => {});
+      }
+      setMood("thinking");
       return;
+    }
+    let priorSteer = steerBase.current;
+    if (busy || turnActive.current) {
+      priorSteer = activeUserText.current || steerBase.current;
+      controller.current?.abort();
+      turnActive.current = false;
+      setBusy(false);
+      setStreaming("");
+      if (isNative) await voice.stop();
+    }
+    steerBase.current = "";
     if (text.length > 4000) {
       setError("Messages are limited to 4000 characters.");
       return;
     }
+    const modelText = priorSteer
+      ? `Previous request still in progress: ${priorSteer}\n\nUser steering / update: ${text}\n\nIncorporate this steering directly and reply naturally.`
+      : text;
+    activeUserText.current = priorSteer
+      ? `${priorSteer} (updated: ${text})`
+      : text;
     const userMessageIndex = messages.length;
     updatePreferences(wakeCompanion(preferences));
     setInput("");
@@ -573,14 +617,37 @@ export function App() {
         return;
       }
       startTurn(preferences.backend);
+      let spokenCursor = 0;
+      let streamedAnyAudio = false;
+      const canEarlySpeak =
+        preferences.voice !== "off" &&
+        voice.canStreamLocal() &&
+        !fileTask(modelText);
       const reply = await agentFor(
         preferences.backend,
         name,
         workMemory.current,
-      ).reply(text, mode, c.signal, messages, (partial) => {
+      ).reply(modelText, mode, c.signal, messages, (partial) => {
         if (c.signal.aborted) return;
         if (partial.trim()) markTurn("turn.first_text");
         setStreaming(partial);
+        if (canEarlySpeak && partial.length > 24 && !/```|~~~/.test(partial)) {
+          const { sentences, nextIndex } = takeCompletedSentences(
+            partial,
+            spokenCursor,
+            false,
+          );
+          if (sentences.length) {
+            spokenCursor = nextIndex;
+            streamedAnyAudio = true;
+            for (const s of sentences)
+              voice.queueSentence(
+                speakable({ text: s }),
+                preferences.volume,
+                "happy",
+              );
+          }
+        }
       });
       c.signal.throwIfAborted();
       markTurn("turn.first_text");
@@ -590,8 +657,9 @@ export function App() {
           (reply.appQuery && preferences.backend !== "offline")) &&
         (mode === "Assist" || mode === "Autonomous")
       ) {
+        if (streamedAnyAudio) void voice.stop();
         setStreaming("");
-        launchTask(text, userMessageIndex);
+        launchTask(modelText, userMessageIndex);
         setMood("idle");
         return;
       }
@@ -601,12 +669,31 @@ export function App() {
         if (!isNative)
           throw Error("Desktop actions require the installed app.");
         setMood(reply.mood ?? "happy");
-        if (preferences.voice !== "off")
-          void voice.speak(
-            speakable(reply, false),
-            preferences.volume,
-            reply.mood,
-          );
+        if (preferences.voice !== "off") {
+          if (streamedAnyAudio) {
+            const { sentences } = takeCompletedSentences(
+              reply.text,
+              spokenCursor,
+              true,
+            );
+            for (const s of sentences)
+              voice.queueSentence(
+                speakable({ text: s }, false),
+                preferences.volume,
+                reply.mood,
+              );
+            void voice.finishStream(
+              speakable(reply, false),
+              reply.mood ?? "happy",
+            );
+          } else {
+            void voice.speak(
+              speakable(reply, false),
+              preferences.volume,
+              reply.mood,
+            );
+          }
+        }
         chainActive.current = true;
         try {
           await performCompanionActions(reply.companionActions, c.signal);
@@ -655,12 +742,31 @@ export function App() {
         await applyApproval(p);
       } else {
         setMood(reply.mood ?? "happy");
-        if (preferences.voice !== "off" && isNative)
-          void voice.speak(
-            speakable(reply, codeShown),
-            preferences.volume,
-            reply.mood,
-          );
+        if (preferences.voice !== "off" && isNative) {
+          if (streamedAnyAudio && !codeShown) {
+            const { sentences } = takeCompletedSentences(
+              reply.text,
+              spokenCursor,
+              true,
+            );
+            for (const s of sentences)
+              voice.queueSentence(
+                speakable({ text: s }, codeShown),
+                preferences.volume,
+                reply.mood,
+              );
+            void voice.finishStream(
+              speakable(reply, codeShown),
+              reply.mood ?? "happy",
+            );
+          } else {
+            void voice.speak(
+              speakable(reply, codeShown),
+              preferences.volume,
+              reply.mood,
+            );
+          }
+        }
       }
     } catch (e) {
       if (
@@ -724,7 +830,11 @@ export function App() {
       setBusy(false);
     }
   }
-  async function interrupt() {
+  async function interrupt(keepSteer = false) {
+    if (!keepSteer) {
+      steerBase.current = "";
+      activeUserText.current = "";
+    }
     controller.current?.abort();
     if (chainActive.current) {
       cancelCompanionTask();
@@ -734,15 +844,22 @@ export function App() {
     setBusy(false);
     setStreaming("");
     await voice.stop();
-    setMood("idle");
+    setMood(keepSteer ? "listening" : "idle");
   }
   async function stop() {
+    steerBase.current = "";
+    activeUserText.current = "";
     rememberWork({ status: "stopped", question: "" });
     setTaskQuestion(null);
     window.dispatchEvent(new Event("mivuneko-computer-stop"));
     if (isNative)
       void import("@tauri-apps/api/core")
-        .then(({ invoke }) => invoke("computer_stop"))
+        .then(({ invoke }) =>
+          Promise.all([
+            invoke("computer_stop").catch(() => {}),
+            invoke("overlay_hide").catch(() => {}),
+          ]),
+        )
         .catch(() => {});
     controller.current?.abort();
     cancelCompanionTask();
@@ -783,7 +900,7 @@ export function App() {
     "voice-status": () => {
       if (isNative)
         void import("@tauri-apps/api/event").then(({ emit }) =>
-          emit("voice-active", openMicActive || voice.recording),
+          emit("voice-active", openMic.live || voice.recording),
         );
     },
     "voice-toggle": () => {
@@ -824,6 +941,7 @@ export function App() {
       }
     },
   };
+  const lastEscAt = useRef(0);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (
@@ -832,6 +950,16 @@ export function App() {
         (event.target as HTMLElement)?.closest("[data-shortcut-capture]")
       )
         return;
+      if (event.key === "Escape") {
+        const now = Date.now();
+        if (now - lastEscAt.current < 750) {
+          lastEscAt.current = 0;
+          event.preventDefault();
+          shortcutActions.current.stop?.();
+          return;
+        }
+        lastEscAt.current = now;
+      }
       for (const [action, chord] of Object.entries(preferences.shortcuts))
         if (matchesShortcut(event, chord)) {
           event.preventDefault();
@@ -939,9 +1067,9 @@ export function App() {
   useEffect(() => {
     if (!isNative) return;
     void import("@tauri-apps/api/event").then(({ emit }) =>
-      emit("voice-active", openMicActive || voice.recording),
+      emit("voice-active", openMic.live || voice.recording),
     );
-  }, [openMicActive, voice.recording]);
+  }, [openMic.live, voice.recording]);
   useEffect(() => {
     if (!codeReveal || busy || tab !== "Conversations") return;
     const timer = setTimeout(() => {
@@ -1171,6 +1299,33 @@ export function App() {
                   </h2>
                 </div>
                 <div className="chat-head-tools">
+                  <button
+                    type="button"
+                    className={`skydive-mode-pill ${preferences.automationMode === "guidance" ? "is-guidance" : "is-action"}`}
+                    aria-label={
+                      preferences.automationMode === "guidance"
+                        ? "Guidance overlay mode active — switch to Action mode"
+                        : "Action mode active — switch to Guidance overlay mode"
+                    }
+                    title={
+                      preferences.automationMode === "guidance"
+                        ? "Guidance overlay: highlights on screen without taking your mouse"
+                        : "Action mode: controls apps, browser, files and terminal with safety gates"
+                    }
+                    onClick={() =>
+                      updatePreferences({
+                        automationMode:
+                          preferences.automationMode === "guidance"
+                            ? "action"
+                            : "guidance",
+                      })
+                    }
+                  >
+                    <span className="skydive-mode-dot" aria-hidden="true" />
+                    {preferences.automationMode === "guidance"
+                      ? "Guidance"
+                      : "Action"}
+                  </button>
                   <details className="conversation-options">
                     <summary
                       aria-label="Conversation options"
@@ -1252,6 +1407,70 @@ export function App() {
                     {taskRuns.filter((run) => run.anchor === i).map(renderTask)}
                   </div>
                 ))}
+                {messages.length === 1 && !busy && (
+                  <div
+                    className="starter-grid"
+                    role="group"
+                    aria-label="Quick actions"
+                  >
+                    <button
+                      type="button"
+                      className="starter-card"
+                      onClick={() =>
+                        setScreenRequest(
+                          "Help me understand what is on my screen.",
+                        )
+                      }
+                    >
+                      <Icon name="frame" />
+                      <strong>Explain screen</strong>
+                      <small>Inspect what you see right now</small>
+                    </button>
+                    <button
+                      type="button"
+                      className="starter-card is-amber"
+                      onClick={() => {
+                        updatePreferences({ automationMode: "guidance" });
+                        setMode("Assist");
+                        setInput(
+                          "Guide me through what's on my screen using overlay highlights",
+                        );
+                      }}
+                    >
+                      <Icon name="sparkle" />
+                      <strong>Game &amp; UI coach</strong>
+                      <small>Amber callouts without stealing focus</small>
+                    </button>
+                    <button
+                      type="button"
+                      className="starter-card"
+                      onClick={() => {
+                        setMode("Assist");
+                        setInput(
+                          "Inspect my project folder and help me build a feature",
+                        );
+                      }}
+                    >
+                      <Icon name="pencil" />
+                      <strong>Code in workspace</strong>
+                      <small>Edit, run commands, and verify tests</small>
+                    </button>
+                    <button
+                      type="button"
+                      className="starter-card"
+                      onClick={() => {
+                        setMode("Assist");
+                        setInput(
+                          "Search the web and open the best page about ",
+                        );
+                      }}
+                    >
+                      <Icon name="search" />
+                      <strong>Search &amp; open</strong>
+                      <small>Find real pages and summarize clearly</small>
+                    </button>
+                  </div>
+                )}
                 {taskRuns
                   .filter((run) => run.anchor >= messages.length)
                   .map(renderTask)}
@@ -1297,6 +1516,15 @@ export function App() {
                     },
                   }}
                 />
+              )}
+              {(busy || taskRunning) && (
+                <div className="live-steer-pill" role="status">
+                  <span className="steer-dot" aria-hidden="true" />
+                  {taskRunning
+                    ? "Task running · speak or type to steer live"
+                    : "Thinking · speak or type to steer"}
+                  <span className="steer-kbd">Esc × 2 stop</span>
+                </div>
               )}
               <div className="composer-row">
                 {" "}

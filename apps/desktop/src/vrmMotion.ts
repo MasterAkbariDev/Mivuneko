@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import type { CharacterState } from "../../../packages/character/controller";
+import { sampleGesturePose } from "../../../packages/shared-schemas/procedural-gesture";
 
 // Authored humanoid gestures, blended rather than snapping between T poses.
 const hipOffsets = new WeakMap<VRM, number>();
@@ -14,8 +15,18 @@ export function animateVrm(
   dragging = false,
 ) {
   const t = reduced ? 0 : time;
+  const mood = state.expression;
+  const breathRate =
+    state.gesture?.breathing ??
+    (["excited", "celebrating", "angry", "nervous"].includes(mood)
+      ? 1.45
+      : ["sleeping", "relieved", "bored", "sad"].includes(mood)
+        ? 0.72
+        : 1);
   const wave = Math.sin(t * 3),
-    breath = Math.sin(t * 1.8);
+    breath = Math.sin(t * 1.8 * breathRate);
+  const swayAmp = state.gesture?.sway ?? 0.014;
+  const sway = Math.sin(t * 0.65) * swayAmp;
   const pose: Record<string, [number, number, number]> = {
     hips: [0, 0, 0],
     leftUpperArm: [0, 0, -1.42],
@@ -24,9 +35,14 @@ export function animateVrm(
     rightLowerArm: [0, 0, 0],
     leftHand: [0, 0, 0],
     rightHand: [0, 0, 0],
-    chest: [breath * 0.012, 0, 0],
-    spine: [0, 0, 0],
-    head: [0, Math.sin(t * 0.6) * 0.045, Math.sin(t * 0.8) * 0.025],
+    chest: [breath * 0.012, sway * 0.5, sway],
+    spine: [0, 0, sway * 0.4],
+    neck: [breath * 0.008, Math.sin(t * 0.45) * 0.025, 0],
+    head: [
+      Math.sin(t * 0.9) * 0.015,
+      Math.sin(t * 0.6) * 0.045,
+      Math.sin(t * 0.8) * 0.025,
+    ],
     leftUpperLeg: [0, 0, 0],
     rightUpperLeg: [0, 0, 0],
     leftLowerLeg: [0, 0, 0],
@@ -34,7 +50,6 @@ export function animateVrm(
     leftFoot: [0, 0, 0],
     rightFoot: [0, 0, 0],
   };
-  const mood = state.expression;
   if (["happy", "love", "wink", "joking", "teasing"].includes(mood)) {
     pose.rightUpperArm = [0, -0.25, -0.25];
     pose.rightLowerArm = [0, -1.25, -0.45];
@@ -187,6 +202,8 @@ export function animateVrm(
     pose.rightLowerLeg = [0.4, 0, 0];
   } else if (state.body === "sleep") pose.head = [0.25, 0, 0.22];
   const gesture = state.gesture;
+  const sampledFreeform =
+    gesture && !reduced && !dragging ? sampleGesturePose(gesture) : null;
   if (
     gesture &&
     !reduced &&
@@ -201,6 +218,7 @@ export function animateVrm(
       const swing = Math.sin(elapsed * gesture.tempo * 5),
         slow = Math.sin(elapsed * gesture.tempo * 2);
       const apply = (bone: string, angles: [number, number, number]) => {
+        if (!pose[bone]) pose[bone] = [0, 0, 0];
         pose[bone] = pose[bone].map((v, i) =>
           THREE.MathUtils.lerp(v, angles[i], envelope),
         ) as [number, number, number];
@@ -246,6 +264,12 @@ export function animateVrm(
         apply("spine", [0.32, 0, 0]);
         apply("head", [0.25, 0, 0]);
       }
+      // Free-form bone/keyframe poses authored directly by the model or Studio sliders.
+      if (sampledFreeform) {
+        for (const [bone, angles] of Object.entries(sampledFreeform.bones)) {
+          apply(bone, angles);
+        }
+      }
     }
   }
   if (
@@ -280,11 +304,14 @@ export function animateVrm(
     pose.head = [0.08, 0, -swing * 0.6];
   }
   // Normalized elbows bend forward with negative Y on the left, positive on the right.
-  // Keep the forearm hinge anatomically consistent across VRM skeletons.
-  pose.leftUpperArm[1] = -Math.abs(pose.leftUpperArm[1]);
-  pose.rightUpperArm[1] = Math.abs(pose.rightUpperArm[1]);
-  pose.leftLowerArm[1] = -Math.abs(pose.leftLowerArm[1]);
-  pose.rightLowerArm[1] = Math.abs(pose.rightLowerArm[1]);
+  // Keep the forearm hinge anatomically consistent for preset gestures while allowing
+  // free-form custom poses to specify validated rotations directly.
+  if (!sampledFreeform || !Object.keys(sampledFreeform.bones).length) {
+    pose.leftUpperArm[1] = -Math.abs(pose.leftUpperArm[1]);
+    pose.rightUpperArm[1] = Math.abs(pose.rightUpperArm[1]);
+    pose.leftLowerArm[1] = -Math.abs(pose.leftLowerArm[1]);
+    pose.rightLowerArm[1] = Math.abs(pose.rightLowerArm[1]);
+  }
   // VRM normalized fingers curl around their local Z axes, mirrored by hand.
   // Optional finger bones are skipped naturally by the pose application below.
   for (const side of ["left", "right"] as const) {
@@ -312,16 +339,26 @@ export function animateVrm(
         ["Proximal", 1],
         ["Intermediate", 0.8],
         ["Distal", 0.6],
-      ] as const)
-        pose[`${side}${finger}${joint}`] = [0, 0, direction * curl * factor];
+      ] as const) {
+        const fingerKey = `${side}${finger}${joint}`;
+        if (!sampledFreeform?.bones[fingerKey]) {
+          pose[fingerKey] = [0, 0, direction * curl * factor];
+        }
+      }
     }
-    pose[`${side}ThumbMetacarpal`] = [
-      0.12,
-      direction * (fist ? 0.4 : 0.12),
-      direction * 0.15,
-    ];
-    pose[`${side}ThumbProximal`] = [0, 0, direction * (fist ? 0.55 : 0.12)];
-    pose[`${side}ThumbDistal`] = [0, 0, direction * (fist ? 0.35 : 0.08)];
+    if (!sampledFreeform?.bones[`${side}ThumbMetacarpal`]) {
+      pose[`${side}ThumbMetacarpal`] = [
+        0.12,
+        direction * (fist ? 0.4 : 0.12),
+        direction * 0.15,
+      ];
+    }
+    if (!sampledFreeform?.bones[`${side}ThumbProximal`]) {
+      pose[`${side}ThumbProximal`] = [0, 0, direction * (fist ? 0.55 : 0.12)];
+    }
+    if (!sampledFreeform?.bones[`${side}ThumbDistal`]) {
+      pose[`${side}ThumbDistal`] = [0, 0, direction * (fist ? 0.35 : 0.08)];
+    }
   }
   const alpha = 1 - Math.exp(-10 * delta),
     q = new THREE.Quaternion(),
