@@ -76,7 +76,7 @@ if ($ComputerOnly) {
   & $python -m pip install --upgrade pip; Check-Exit
   & $python -m pip install pywinauto==0.6.9 'pillow>=11.2.1' send2trash; Check-Exit
   Emit-Progress 85 'Verifying window and desktop automation…'
-  & $python -c 'import pywinauto, PIL, send2trash; print("ok")'; Check-Exit
+  & $python -c 'import pywinauto, PIL, send2trash'; Check-Exit
   $configValue = @{ python = $python; model_dir = $preservedModel } | ConvertTo-Json
   $tempConfig = "$ConfigPath.part"
   [IO.File]::WriteAllText($tempConfig, $configValue, [Text.UTF8Encoding]::new($false))
@@ -98,7 +98,7 @@ Emit-Progress 68 'Installing Qwen3-TTS and automation libraries…'
 & $python -m pip install qwen-tts==0.1.1 pywinauto==0.6.9 'pillow>=11.2.1' send2trash sherpa-onnx; Check-Exit
 if (-not $preservedModel) {
   Emit-Progress 78 'Downloading the expressive Qwen3-TTS model…'
-  & $python -c 'from huggingface_hub import snapshot_download; import sys; snapshot_download("Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", local_dir=sys.argv[1])' $model; Check-Exit
+  & $python -c 'import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], local_dir=sys.argv[2])' 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice' $model; Check-Exit
 }
 $candidate = Join-Path $version 'candidate.json'
 [IO.File]::WriteAllText($candidate,(@{python=$python;model_dir=$model} | ConvertTo-Json),[Text.UTF8Encoding]::new($false))

@@ -417,7 +417,15 @@ pub async fn install_local_runtime(
         if computer_only.unwrap_or(false) {
             cmd.arg("-ComputerOnly");
         }
-        let mut child=cmd.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_|"Could not start the local runtime installer. Install Python 3.12 first.".to_string())?;
+        let mut child=cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_|"Could not start the local runtime installer. Install Python 3.12 first.".to_string())?;
+        let stderr_pipe = child.stderr.take();
+        let stderr_handle = std::thread::spawn(move || {
+            let mut err_buf = String::new();
+            if let Some(err) = stderr_pipe {
+                let _ = std::io::Read::read_to_string(&mut std::io::Read::take(err, 4096), &mut err_buf);
+            }
+            err_buf
+        });
         for line in BufReader::new(child.stdout.take().ok_or("Installer output unavailable")?).lines().map_while(Result::ok){
             if let Some(rest) = line.strip_prefix("PROGRESS:") {
                 if let Some((pct, stage)) = rest.split_once(':') {
@@ -429,7 +437,16 @@ pub async fn install_local_runtime(
             }
             let _=app.emit("local-runtime-progress",json!({"stage":line.chars().take(200).collect::<String>()}));
         }
-        if !child.wait().map_err(|e|e.to_string())?.success(){return Err("Runtime installation failed. Check Internet access, disk space, and that Python 3.10+ (3.12 recommended) is installed.".into());}
+        let status = child.wait().map_err(|e|e.to_string())?;
+        let stderr_text = stderr_handle.join().unwrap_or_default();
+        if !status.success() {
+            let detail = stderr_text.trim().lines().last().unwrap_or("").trim();
+            return Err(if detail.is_empty() {
+                "Runtime installation failed. Check Internet access, disk space, and that Python 3.10+ (3.12 recommended) is installed.".into()
+            } else {
+                format!("Runtime installation failed: {}", detail.chars().take(300).collect::<String>())
+            });
+        }
         Ok(())
     }).await.map_err(|_|"Runtime installation failed")?
     }
