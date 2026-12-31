@@ -5,10 +5,14 @@ export function speakable(
   reply: Pick<AgentReply, "text" | "speech">,
   codeShown = false,
 ): string {
-  let text = (reply.text || reply.speech || "").replace(
-    /&#(?:x20|32);|&nbsp;/gi,
-    " ",
-  );
+  let text = (reply.text || reply.speech || "")
+    .replace(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/g,
+      (m) => (m.length === 2 ? m[0] : ""),
+    )
+    .replace(/[\u{1F000}-\u{1FAFF}]/gu, "")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/&#(?:x20|32);|&nbsp;/gi, " ");
   text = text.replace(
     /(?:here(?:'s| is)|see|the)\s+(?:(?:the|an?)\s+)?(?:code|example)(?:\s+(?:is\s+)?(?:below|above))?\s*[:.]/gi,
     "The code example is saved in our conversation.",

@@ -1,11 +1,55 @@
 import { safeParseCompanionActions } from "./pet-actions.ts";
 import type { AgentReply, Mood } from "./index.ts";
 function cleanRepeatedTokens(text: string): string {
-  // Collapse runaway local-model emoji/quote repetition loops (e.g. `” 🎨” 🎨” 🎨...`).
+  // Collapse runaway local-model emoji/quote repetition loops (e.g. `” 🎨” 🎨” 🎨...`)
+  // and strip unpaired UTF-16 surrogates that break TTS encoding.
   return text
-    .replace(/(.{1,6}?)\1{4,}/gu, "$1")
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, "")
+    .replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "$1")
+    .replace(/(.{1,6}?)\1{3,}/gu, "$1")
+    .replace(/\s*[”"]+\s*$/g, "")
+    .replace(/(?:[”"']\s*[\u{1F300}-\u{1FAFF}\u2600-\u27BF]+)+\s*$/gu, "")
     .replace(/\s+$/g, "")
     .trim();
+}
+function salvageJsonObject(raw: string): Record<string, any> | null {
+  const src = raw
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  if (!src.startsWith("{")) return null;
+  const pickString = (key: string): string | undefined => {
+    const m = src.match(new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`));
+    return m ? m[1] : undefined;
+  };
+  const route = pickString("route");
+  const appQuery = pickString("appQuery");
+  const computerTask = pickString("computerTask");
+  const emotion = pickString("emotion");
+  const speech = pickString("speech");
+  let text = pickString("text");
+  if (text === undefined) {
+    // Handle an unclosed trailing `"text": "...` where the model used curly quotes or hit token limit.
+    const idx = src.search(/"text"\s*:\s*"/);
+    if (idx >= 0) {
+      const start = src.indexOf('"', src.indexOf(":", idx)) + 1;
+      text = src
+        .slice(start)
+        .replace(/["}\s]+$/, "")
+        .replace(/\\n/g, "\n")
+        .replace(/\\"/g, '"');
+    }
+  }
+  if (text === undefined && !appQuery && !computerTask) return null;
+  return {
+    route,
+    appQuery,
+    computerTask,
+    emotion,
+    speech,
+    companionActions: [],
+    text: text ?? "",
+  };
 }
 export function parseAgentReply(raw: string): AgentReply {
   let json: any;
@@ -14,7 +58,8 @@ export function parseAgentReply(raw: string): AgentReply {
       raw.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, ""),
     );
   } catch {
-    return { text: cleanRepeatedTokens(raw), mood: "idle" };
+    json = salvageJsonObject(raw);
+    if (!json) return { text: cleanRepeatedTokens(raw), mood: "idle" };
   }
   const explicitReply = json?.route === "reply";
   const toolOnly =

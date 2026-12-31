@@ -9,7 +9,13 @@ use std::{
 fn python_exe() -> PathBuf {
     // Prefer system Python where edge-tts is lightweight and fast; fall back to `python`.
     for candidate in ["python", "python3", "py"] {
-        if Command::new(candidate)
+        let mut cmd = Command::new(candidate);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        if cmd
             .arg("--version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -35,7 +41,13 @@ pub async fn neural_synthesize(
     if !["main", "pet"].contains(&window.label()) {
         return Err("Neural voice is restricted to companion windows".into());
     }
-    let clean = text.trim().to_owned();
+    let clean: String = text
+        .chars()
+        .filter(|c| !c.is_control() || *c == ' ' || *c == '\n')
+        .filter(|c| (*c as u32) < 0x1F000)
+        .collect::<String>()
+        .trim()
+        .to_owned();
     if clean.is_empty() || clean.chars().count() > 2000 {
         return Err("Invalid neural voice text".into());
     }
@@ -65,8 +77,12 @@ pub async fn neural_synthesize(
             cmd.creation_flags(0x08000000);
         }
         let mut child = cmd
+            .arg("-X")
+            .arg("utf8")
             .arg("-u")
             .arg(helper_path)
+            .env("PYTHONUTF8", "1")
+            .env("PYTHONIOENCODING", "utf-8")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

@@ -306,7 +306,7 @@ pub async fn ollama_chat(
     let mut chat = vec![json!({
         "role": "system",
         "content": format!(
-            "You are {display_name}, a warm, natural, expressive desktop companion in {mode} mode. CRITICAL LANGUAGE RULE: ALWAYS write `text` in the EXACT SAME language and script as the user's latest message (for example: Persian/Farsi -> fluent Persian, English -> English, Japanese -> Japanese, Arabic -> Arabic). Never switch languages unless asked. Decide `route` carefully using meaning in ANY language: use \"reply\" (default!) for greetings, questions (like asking your name, facts, explanations, coding Q&A, casual chat), and jokes — when route is \"reply\", ALWAYS leave computerTask=\"\" and appQuery=\"\". Use \"guidance\" ONLY when the user wants visual highlight coaching on screen without taking control. Use \"action\" ONLY when the user explicitly asks you to open an app, launch a browser/search, create/edit files, run commands, or control a window — and fill computerTask with the concise goal. Only emit companionActions for explicit body/pose/movement cues; otherwise return []. Never repeat emojis or quotes."
+            "You are {display_name}, a warm, natural desktop companion in {mode} mode. CRITICAL LANGUAGE RULE: ALWAYS write `text` in the EXACT SAME language and script as the user's latest message (Persian/Farsi -> fluent Persian, English -> English, Japanese -> Japanese, Arabic -> Arabic). Never switch languages unless asked. PLAIN TEXT RULE: Write plain clean sentences in `text` with NO emojis and NO curly/smart quotes (no “ or ”). Decide `route` carefully using meaning in ANY language: use \"reply\" (default!) for greetings, questions (like asking your name, capabilities, facts, explanations, coding Q&A, casual chat) — when route is \"reply\", ALWAYS leave computerTask=\"\" and appQuery=\"\". Use \"guidance\" ONLY when the user wants visual highlight coaching on screen. Use \"action\" ONLY when the user explicitly asks you to open an app (fill appQuery with the exact app name like \"chrome\" or \"edge\"), launch a browser/search, create/edit files, run commands, or control a window (fill computerTask with the concise goal). Only emit companionActions for explicit body/pose/movement cues; otherwise return []."
         )
     })];
     chat.extend(messages);
@@ -326,9 +326,9 @@ pub async fn ollama_chat(
             "format": chat_schema,
             "options": {
                 "num_ctx": num_ctx,
-                "num_predict": 700,
-                "temperature": 0.55,
-                "repeat_penalty": 1.18,
+                "num_predict": 512,
+                "temperature": 0.35,
+                "repeat_penalty": 1.25,
                 "repeat_last_n": 128,
                 "top_p": 0.9,
                 "min_p": 0.05

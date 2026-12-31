@@ -58,6 +58,10 @@ async def synthesize(req: dict) -> dict:
     import edge_tts
 
     text = (req.get("text") or "").strip()
+    # Strip any unpaired UTF-16 surrogates and stray control chars before UTF-8 encoding.
+    text = text.encode("utf-8", "ignore").decode("utf-8")
+    text = re.sub(r"[\ud800-\udfff]", "", text)
+    text = re.sub(r"[\u201c\u201d]+", "", text).strip()
     if not text:
         raise ValueError("Empty text")
     voice = pick_voice(text, req.get("character", "luna"), req.get("language", ""))
@@ -81,13 +85,15 @@ async def synthesize(req: dict) -> dict:
     }
 
 def main():
-    raw = sys.stdin.read()
+    raw = sys.stdin.buffer.read().decode("utf-8", errors="ignore")
     try:
         req = json.loads(raw)
         result = asyncio.run(synthesize(req))
-        print(json.dumps({"ok": True, "result": result}), flush=True)
+        sys.stdout.buffer.write((json.dumps({"ok": True, "result": result}) + "\n").encode("utf-8"))
+        sys.stdout.buffer.flush()
     except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)[:400]}), flush=True)
+        sys.stdout.buffer.write((json.dumps({"ok": False, "error": str(exc)[:400]}) + "\n").encode("utf-8"))
+        sys.stdout.buffer.flush()
 
 if __name__ == "__main__":
     main()

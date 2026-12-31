@@ -152,3 +152,13 @@ test("safeParseCompanionActions drops bad items and parseAgentReply honors route
   assert.ok(reply.text.startsWith("سلام! اسم من میو هست."));
   assert.ok(reply.text.length < 40);
 });
+
+test("parseAgentReply salvages unclosed qwen3 JSON with curly quotes and emojis", () => {
+  const broken =
+    '{ "appQuery": "microsoft edge", "companionActions": [], "computerTask": "Launch Microsoft Edge web browser.", "emotion": "happy", "route": "action", "text": "Launching Microsoft Edge now!” 😊” 🎨”';
+  const reply = parseAgentReply(broken);
+  assert.equal(reply.appQuery, "microsoft edge");
+  assert.equal(reply.computerTask, "Launch Microsoft Edge web browser.");
+  assert.equal(reply.mood, "happy");
+  assert.equal(reply.text, "Launching Microsoft Edge now!");
+});
