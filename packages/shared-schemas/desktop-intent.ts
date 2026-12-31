@@ -251,6 +251,9 @@ export function matchApps<T extends { name: string }>(
     edge: "microsoftedge",
     telegramdesktop: "telegram",
     calc: "calculator",
+    explorer: "fileexplorer",
+    fileexplorer: "fileexplorer",
+    notepad: "notepad",
   };
   const q = normalize(query),
     key = aliases[q] ?? q;

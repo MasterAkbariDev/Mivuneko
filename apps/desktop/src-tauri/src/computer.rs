@@ -317,9 +317,11 @@ pub async fn computer_open_browser(
         return Err("Only ordinary HTTP or HTTPS pages can be opened".into());
     }
     #[cfg(windows)]
-    if browser == "default" {
-        // A simple website request needs neither a model nor the Python runtime.
-        return tauri::async_runtime::spawn_blocking(move || {
+    {
+        // A browser launch request needs neither a model nor the Python runtime.
+        let url_copy = url.clone();
+        let browser_copy = browser.clone();
+        let launched = tauri::async_runtime::spawn_blocking(move || {
             use std::os::windows::ffi::OsStrExt;
             #[link(name = "shell32")]
             unsafe extern "system" {
@@ -339,25 +341,38 @@ pub async fn computer_open_browser(
                     .collect::<Vec<_>>()
             };
             let operation = wide("open");
-            let address = wide(&url);
+            let target = match browser_copy.as_str() {
+                "edge" => wide("msedge.exe"),
+                "chrome" => wide("chrome.exe"),
+                "firefox" => wide("firefox.exe"),
+                _ => wide(&url_copy),
+            };
+            let params = if browser_copy == "default" {
+                None
+            } else {
+                Some(wide(&url_copy))
+            };
             let result = unsafe {
                 ShellExecuteW(
                     0,
                     operation.as_ptr(),
-                    address.as_ptr(),
+                    target.as_ptr(),
+                    params.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
                     std::ptr::null(),
-                    std::ptr::null(),
-                    4,
+                    1,
                 )
             };
             if result <= 32 {
-                Err("Could not open the default browser".to_string())
+                Err(format!("Could not open {browser_copy} browser"))
             } else {
-                Ok(json!({"opened":true,"url":url,"background":true}))
+                Ok(json!({"opened":true,"url":url_copy,"browser":browser_copy}))
             }
         })
         .await
         .map_err(|_| "Could not open the browser")?;
+        if launched.is_ok() || browser == "default" {
+            return launched;
+        }
     }
     tauri::async_runtime::spawn_blocking(move || {
         call(&app, json!({"op":"browser","url":url,"browser":browser}))
@@ -436,6 +451,59 @@ pub async fn computer_prepare_task(
             .ok_or("The app to launch was not identified")?;
         let selection = json!({"kind":"launch","goal":intent["goal"],"relationship":intent["relationship"],"appQuery":query,"workspace":"","windowId":"","windowIds":[]});
         return prepare_task_result(&task, &context, &selection, &json!({"windows":[]}), &[]);
+    }
+    if intent["operation"] == "browser" {
+        let lower = task.to_lowercase();
+        let browser = if lower.contains("chrome") {
+            "chrome"
+        } else if lower.contains("edge") {
+            "edge"
+        } else if lower.contains("firefox") {
+            "firefox"
+        } else {
+            "default"
+        };
+        let explicit_url = task
+            .split_whitespace()
+            .map(|w| w.trim_matches(|c: char| ".,;!?'\"()[]{}".contains(c)))
+            .find(|w| {
+                reqwest::Url::parse(w)
+                    .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+            })
+            .unwrap_or("");
+        let query = intent["goal"]
+            .as_str()
+            .map(str::trim)
+            .filter(|q| !q.is_empty())
+            .unwrap_or(task.trim());
+        let plain_open = explicit_url.is_empty()
+            && !lower.contains("search")
+            && !lower.contains("look up")
+            && !lower.contains("find")
+            && !lower.contains("visit")
+            && !lower.contains("go to")
+            && (lower.contains("browser")
+                || lower.contains("chrome")
+                || lower.contains("edge")
+                || lower.contains("firefox"));
+        let selection = json!({
+            "kind": "browser",
+            "goal": intent["goal"],
+            "relationship": intent["relationship"],
+            "workspace": "",
+            "windowId": "",
+            "windowIds": [],
+            "browser": browser,
+            "query": query,
+            "intent": if plain_open || !explicit_url.is_empty() { "search" } else { "page" },
+            "url": explicit_url,
+        });
+        let mut result =
+            prepare_task_result(&task, &context, &selection, &json!({"windows":[]}), &[])?;
+        if plain_open {
+            result["browserRequest"]["url"] = json!("https://www.google.com");
+        }
+        return Ok(result);
     }
     if intent["operation"] == "question" {
         let explicit_is_stated = !explicit_workspace.is_empty()

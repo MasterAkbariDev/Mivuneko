@@ -162,3 +162,14 @@ test("parseAgentReply salvages unclosed qwen3 JSON with curly quotes and emojis"
   assert.equal(reply.mood, "happy");
   assert.equal(reply.text, "Launching Microsoft Edge now!");
 });
+
+test("parseAgentReply strips inline curly-quote emoji noise from the middle of sentences", () => {
+  const reply = parseAgentReply(
+    JSON.stringify({
+      route: "reply",
+      emotion: "happy",
+      text: "chat.” 😊” 🎨” “It's nice to meet you!",
+    }),
+  );
+  assert.equal(reply.text, "chat. It's nice to meet you!");
+});

@@ -1,31 +1,42 @@
 use base64::Engine;
 use serde_json::{json, Value};
 use std::{
-    io::Write,
+    io::{BufRead, BufReader, Write},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    sync::{Mutex, OnceLock},
 };
 
-fn python_exe() -> PathBuf {
-    // Prefer system Python where edge-tts is lightweight and fast; fall back to `python`.
-    for candidate in ["python", "python3", "py"] {
-        let mut cmd = Command::new(candidate);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
+struct NeuralWorker {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+static WORKER: Mutex<Option<NeuralWorker>> = Mutex::new(None);
+static PYTHON_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+fn python_exe() -> &'static PathBuf {
+    PYTHON_PATH.get_or_init(|| {
+        for candidate in ["python", "python3", "py"] {
+            let mut cmd = Command::new(candidate);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000);
+            }
+            if cmd
+                .arg("--version")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+            {
+                return PathBuf::from(candidate);
+            }
         }
-        if cmd
-            .arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            return PathBuf::from(candidate);
-        }
-    }
-    PathBuf::from("python")
+        PathBuf::from("python")
+    })
 }
 
 #[tauri::command]
@@ -44,7 +55,7 @@ pub async fn neural_synthesize(
     let clean: String = text
         .chars()
         .filter(|c| !c.is_control() || *c == ' ' || *c == '\n')
-        .filter(|c| (*c as u32) < 0x1F000)
+        .filter(|c| (*c as u32) < 0x1F000 && !matches!(*c, '“' | '”'))
         .collect::<String>()
         .trim()
         .to_owned();
@@ -70,34 +81,67 @@ pub async fn neural_synthesize(
         "pitch": prosody.pitch,
     });
     tauri::async_runtime::spawn_blocking(move || {
-        let mut cmd = Command::new(python_exe());
-        #[cfg(windows)]
+        let mut slot = WORKER.lock().map_err(|_| "Neural TTS worker busy")?;
+        if slot
+            .as_mut()
+            .is_some_and(|w| w.child.try_wait().ok().flatten().is_some())
         {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
+            *slot = None;
         }
-        let mut child = cmd
-            .arg("-X")
-            .arg("utf8")
-            .arg("-u")
-            .arg(helper_path)
-            .env("PYTHONUTF8", "1")
-            .env("PYTHONIOENCODING", "utf-8")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("Could not start neural TTS: {e}"))?;
-        child
-            .stdin
-            .take()
-            .ok_or("Neural TTS input unavailable")?
-            .write_all(req.to_string().as_bytes())
-            .map_err(|e| e.to_string())?;
-        let output = child
-            .wait_with_output()
-            .map_err(|e| format!("Neural TTS failed: {e}"))?;
-        let body: Value = serde_json::from_slice(&output.stdout)
+        if slot.is_none() {
+            let mut cmd = Command::new(python_exe());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000);
+            }
+            let mut child = cmd
+                .arg("-X")
+                .arg("utf8")
+                .arg("-u")
+                .arg(&helper_path)
+                .arg("--daemon")
+                .env("PYTHONUTF8", "1")
+                .env("PYTHONIOENCODING", "utf-8")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("Could not start neural TTS: {e}"))?;
+            let input = child.stdin.take().ok_or("Neural TTS input unavailable")?;
+            let output =
+                BufReader::new(child.stdout.take().ok_or("Neural TTS output unavailable")?);
+            *slot = Some(NeuralWorker {
+                child,
+                input,
+                output,
+            });
+        }
+        let worker = slot.as_mut().unwrap();
+        let line_result = (|| -> Result<String, String> {
+            writeln!(worker.input, "{req}").map_err(|e| e.to_string())?;
+            worker.input.flush().map_err(|e| e.to_string())?;
+            let mut line = String::new();
+            worker
+                .output
+                .read_line(&mut line)
+                .map_err(|e| e.to_string())?;
+            if line.is_empty() {
+                return Err("Neural TTS worker exited".into());
+            }
+            Ok(line)
+        })();
+        let line = match line_result {
+            Ok(l) => l,
+            Err(e) => {
+                if let Some(mut dead) = slot.take() {
+                    let _ = dead.child.kill();
+                    let _ = dead.child.wait();
+                }
+                return Err(e);
+            }
+        };
+        let body: Value = serde_json::from_str(&line)
             .map_err(|_| "Neural TTS returned invalid output (ensure edge-tts is installed)")?;
         if body["ok"] != true {
             return Err(body["error"]

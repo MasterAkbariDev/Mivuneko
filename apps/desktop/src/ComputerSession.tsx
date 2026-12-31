@@ -33,6 +33,7 @@ export function ComputerSession({
   onClarification,
   onBusyChange,
   onSnapshot,
+  onError,
   headless = false,
   context,
   conversation = [],
@@ -47,6 +48,7 @@ export function ComputerSession({
   onClarification?: (answer: string) => void;
   onBusyChange?: (busy: boolean) => void;
   onSnapshot?: (snapshot: TaskSnapshot) => void;
+  onError?: (error: string) => void;
   headless?: boolean;
   context?: WorkContext;
   conversation?: { role: string; text: string }[];
@@ -181,6 +183,7 @@ export function ComputerSession({
     logActivity(title);
   }
   function question(title: string, options?: TaskQuestion["options"]) {
+    void call("overlay_hide").catch(() => {});
     onQuestion?.({
       kind: "question",
       title,
@@ -190,9 +193,17 @@ export function ComputerSession({
         else {
           void end();
           setDone(true);
+          onClose();
         }
       },
     });
+  }
+  function fail(err: unknown) {
+    const message = String(err);
+    void call("overlay_hide").catch(() => {});
+    setError(message);
+    setBusy(false);
+    onError?.(message);
   }
   async function openBrowserTask(
     desired: NonNullable<ReturnType<typeof browserTask>>,
@@ -244,8 +255,13 @@ export function ComputerSession({
             ? "I've opened the page in your browser."
             : `I've opened a browser search for ${desired.query}.`,
       );
+      onClose();
     } catch (e) {
-      if (ticket === generation.current) setError(String(e));
+      if (ticket === generation.current) {
+        await call("overlay_hide").catch(() => {});
+        setError(String(e));
+        onError?.(String(e));
+      }
     } finally {
       if (ticket === generation.current) setBusy(false);
     }
@@ -270,7 +286,7 @@ export function ComputerSession({
               value: `Open ${app.name}`,
             })),
           );
-        else setError(`No installed app matched ${query}.`);
+        else fail(`No installed app matched ${query}.`);
         return;
       }
       const request: LaunchRequest = await broker.requestLaunch(matches[0].id);
@@ -291,8 +307,11 @@ export function ComputerSession({
           if (ticket !== generation.current) return;
           setLog([{ title: result.message, ok: result.ok }]);
           setDone(result.ok);
-          if (result.ok) onResult?.(result.message);
-          else {
+          await call("overlay_hide").catch(() => {});
+          if (result.ok) {
+            onResult?.(result.message);
+            onClose();
+          } else {
             setStopped(true);
             onContext?.(
               workContext({
@@ -301,9 +320,11 @@ export function ComputerSession({
                 question: "",
               }),
             );
+            onResult?.(result.message || "Launch cancelled.");
+            onClose();
           }
         } catch (e) {
-          if (ticket === generation.current) setError(String(e));
+          if (ticket === generation.current) fail(e);
         } finally {
           if (ticket === generation.current) setBusy(false);
         }
@@ -311,6 +332,7 @@ export function ComputerSession({
       const policy = request.policy ?? settings.current.approvalMode;
       if (policy === "ask") {
         setBusy(false);
+        void call("overlay_hide").catch(() => {});
         onQuestion?.({
           kind: "permission",
           title: `Open ${request.app.name}?`,
@@ -321,10 +343,7 @@ export function ComputerSession({
         });
       } else await finish(policy === "auto");
     } catch (e) {
-      if (ticket === generation.current) {
-        setError(String(e));
-        setBusy(false);
-      }
+      if (ticket === generation.current) fail(e);
     }
   }
   const generation = useRef(0),
@@ -383,6 +402,7 @@ export function ComputerSession({
           ]);
           setDone(true);
           setBusy(false);
+          void call("overlay_hide").catch(() => {});
           onContext?.(
             workContext({
               ...nextContext,
@@ -391,6 +411,7 @@ export function ComputerSession({
             }),
           );
           onResult?.(prepared.result);
+          onClose();
         } else if (prepared.kind === "question") {
           setBusy(false);
           onContext?.(
@@ -419,13 +440,17 @@ export function ComputerSession({
             open();
           else {
             setBusy(false);
+            void call("overlay_hide").catch(() => {});
             onQuestion?.({
               kind: "permission",
               title: "Open this in your browser?",
               description: prepared.context.goal,
               resolve: (answer) => {
                 if (answer === "allow") open();
-                else setDone(true);
+                else {
+                  setDone(true);
+                  onClose();
+                }
               },
             });
           }
@@ -438,11 +463,7 @@ export function ComputerSession({
         }
       })
       .catch((e) => {
-        if (!disposed) {
-          void call("overlay_hide").catch(() => {});
-          setError(String(e));
-          setBusy(false);
-        }
+        if (!disposed) fail(e);
       });
     const stop = () => {
       void end();
@@ -538,7 +559,10 @@ export function ComputerSession({
                   value: label,
                 })),
               );
-            else onResult?.(plan.action.reason);
+            else {
+              onResult?.(plan.action.reason);
+              onClose();
+            }
           }
           return;
         }
@@ -552,6 +576,7 @@ export function ComputerSession({
             settings.current.actionReview !== "bypass") ||
           plan.review?.decision === "ask"
         ) {
+          void call("overlay_hide").catch(() => {});
           onQuestion?.({
             kind: "permission",
             title: "Allow this action?",
@@ -562,6 +587,7 @@ export function ComputerSession({
                 void end();
                 setDone(true);
                 onResult?.("I didn't run that action.");
+                onClose();
               }
             },
           });
@@ -619,6 +645,7 @@ export function ComputerSession({
               interactive.current = true;
               continue;
             }
+            void call("overlay_hide").catch(() => {});
             onQuestion?.({
               kind: "permission",
               title: "Use visible controls?",
@@ -631,6 +658,7 @@ export function ComputerSession({
                 } else {
                   void end();
                   setDone(true);
+                  onClose();
                 }
               },
             });
@@ -640,7 +668,7 @@ export function ComputerSession({
         }
       }
     } catch (e) {
-      if (ticket === generation.current) setError(String(e));
+      if (ticket === generation.current) fail(e);
     } finally {
       if (ticket === generation.current) setBusy(false);
     }
@@ -677,8 +705,7 @@ export function ComputerSession({
       setSession(s.sessionId);
       await next(s.sessionId);
     } catch (e) {
-      setError(String(e));
-      setBusy(false);
+      if (ticket === generation.current) fail(e);
     }
   }
   async function execute(plan: Proposal, id: string, approved = false) {
@@ -703,7 +730,7 @@ export function ComputerSession({
         await next(id);
         return;
       }
-      setError(String(e));
+      fail(e);
     }
   }
   return headless ? null : <TaskActivity snapshot={snapshot} />;

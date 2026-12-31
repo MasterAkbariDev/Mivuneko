@@ -1,15 +1,19 @@
 import { safeParseCompanionActions } from "./pet-actions.ts";
 import type { AgentReply, Mood } from "./index.ts";
 function cleanRepeatedTokens(text: string): string {
-  // Collapse runaway local-model emoji/quote repetition loops (e.g. `” 🎨” 🎨” 🎨...`)
-  // and strip unpaired UTF-16 surrogates that break TTS encoding.
+  // Collapse runaway local-model emoji/quote repetition loops (e.g. `” 🎨” 🎨” 🎨...`),
+  // strip inline curly-quote+emoji noise anywhere in the text, and drop unpaired surrogates.
   return text
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, "")
     .replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "$1")
     .replace(/(.{1,6}?)\1{3,}/gu, "$1")
-    .replace(/\s*[”"]+\s*$/g, "")
-    .replace(/(?:[”"']\s*[\u{1F300}-\u{1FAFF}\u2600-\u27BF]+)+\s*$/gu, "")
-    .replace(/\s+$/g, "")
+    .replace(
+      /[“”"]?\s*[\u{1F300}-\u{1FAFF}\u2600-\u27BF]+(?:\uFE0F|\u200D[\u{1F300}-\u{1FAFF}\u2600-\u27BF]+)*\s*[“”"]?/gu,
+      " ",
+    )
+    .replace(/[“”]/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.!?,;:…])/g, "$1")
     .trim();
 }
 function salvageJsonObject(raw: string): Record<string, any> | null {

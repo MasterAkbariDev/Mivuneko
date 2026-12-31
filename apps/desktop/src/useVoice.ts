@@ -804,7 +804,8 @@ export function useVoice(
       isNative &&
       !preferences.activePackId &&
       preferences.renderer !== "custom-vrm" &&
-      (preferences.voiceProvider === "local" ||
+      (preferences.voiceProvider === "neural" ||
+        preferences.voiceProvider === "local" ||
         preferences.voiceProvider === "system")
     );
   }
@@ -840,6 +841,7 @@ export function useVoice(
     }
     const session = streamState.current;
     const ticket = session.ticket;
+    const neural = preferences.voiceProvider === "neural";
     const system = preferences.voiceProvider === "system";
     const identity = voiceIdentity(preferences);
     const spoken = pronounce(
@@ -849,6 +851,24 @@ export function useVoice(
     // Start synthesis immediately in parallel while chaining playback order.
     const synthPromise = import("@tauri-apps/api/core").then(
       async ({ invoke }) => {
+        if (neural) {
+          try {
+            const bytes = await invoke<number[]>("neural_synthesize", {
+              text: spoken,
+              character,
+              language: preferences.localVoiceLanguage,
+              mood: emotion,
+            });
+            if (ticket !== generation.current) return null;
+            const audio = context.current!;
+            const buffer = await audio.decodeAudioData(
+              new Uint8Array(bytes).buffer,
+            );
+            return { buffer, gain: 1, neural: true };
+          } catch {
+            // Fall through seamlessly to local Kokoro if neural TTS is offline.
+          }
+        }
         if (!system && !packs.current.get(character)) {
           packs.current.set(
             character,
@@ -878,7 +898,7 @@ export function useVoice(
         const buffer = await audio.decodeAudioData(
           new Uint8Array(bytes).buffer,
         );
-        return { buffer, gain: delivery.gain };
+        return { buffer, gain: delivery.gain, neural: false };
       },
     );
     synthPromise.catch(() => {});
@@ -896,22 +916,24 @@ export function useVoice(
         session.out.gain.value = volume * result.gain;
         const node = audio.createBufferSource();
         node.buffer = result.buffer;
-        const streamDetune: Record<string, number> = {
-          happy: 45,
-          excited: 75,
-          celebrating: 85,
-          surprised: 90,
-          curious: 40,
-          sad: -65,
-          crying: -95,
-          angry: -25,
-          shy: 25,
-          love: 15,
-          sleeping: -55,
-          bored: -50,
-          nervous: 55,
-        };
-        node.detune.value = streamDetune[emotion] ?? 0;
+        if (!result.neural) {
+          const streamDetune: Record<string, number> = {
+            happy: 45,
+            excited: 75,
+            celebrating: 85,
+            surprised: 90,
+            curious: 40,
+            sad: -65,
+            crying: -95,
+            angry: -25,
+            shy: 25,
+            love: 15,
+            sleeping: -55,
+            bored: -50,
+            nervous: 55,
+          };
+          node.detune.value = streamDetune[emotion] ?? 0;
+        }
         node.connect(session.analyser);
         const at = Math.max(audio.currentTime + 0.025, session.nextAt);
         session.lastEnded = new Promise<void>((done) => {

@@ -54,23 +54,28 @@ def pick_voice(text: str, character: str, preferred_lang: str = "") -> str:
         return "tr-TR-EmelNeural"
     return CHAR_EN_VOICES.get((character or "luna").lower(), "en-US-AvaMultilingualNeural")
 
+def clamp_signed(value: str, lo: int, hi: int, suffix: str) -> str:
+    m = re.match(r"^([+-]?\d{1,2})" + re.escape(suffix) + r"$", str(value or ""))
+    if not m:
+        return f"+0{suffix}"
+    n = max(lo, min(hi, int(m.group(1))))
+    return f"{n:+d}{suffix}"
+
 async def synthesize(req: dict) -> dict:
     import edge_tts
 
     text = (req.get("text") or "").strip()
-    # Strip any unpaired UTF-16 surrogates and stray control chars before UTF-8 encoding.
+    # Strip any unpaired UTF-16 surrogates, emojis, and stray curly quotes before UTF-8 encoding.
     text = text.encode("utf-8", "ignore").decode("utf-8")
     text = re.sub(r"[\ud800-\udfff]", "", text)
+    text = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF]+", "", text)
     text = re.sub(r"[\u201c\u201d]+", "", text).strip()
     if not text:
         raise ValueError("Empty text")
     voice = pick_voice(text, req.get("character", "luna"), req.get("language", ""))
-    rate = str(req.get("rate") or "+0%")
-    pitch = str(req.get("pitch") or "+0Hz")
-    if not re.match(r"^[+-]\d{1,2}%$", rate):
-        rate = "+0%"
-    if not re.match(r"^[+-]\d{1,2}Hz$", pitch):
-        pitch = "+0Hz"
+    # Keep prosody natural and human — avoid extreme rate/pitch shifts that sound robotic.
+    rate = clamp_signed(req.get("rate", "+0%"), -10, 12, "%")
+    pitch = clamp_signed(req.get("pitch", "+0Hz"), -8, 12, "Hz")
     communicate = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch)
     buf = bytearray()
     async for chunk in communicate.stream():
@@ -85,6 +90,25 @@ async def synthesize(req: dict) -> dict:
     }
 
 def main():
+    if "--daemon" in sys.argv:
+        # Warm line-delimited stdio worker: keeps edge_tts imported & loop hot across turns.
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        for raw_line in sys.stdin.buffer:
+            line = raw_line.decode("utf-8", errors="ignore").strip()
+            if not line:
+                continue
+            try:
+                req = json.loads(line)
+                result = loop.run_until_complete(synthesize(req))
+                payload = {"ok": True, "result": result}
+            except Exception as exc:
+                payload = {"ok": False, "error": str(exc)[:400]}
+            sys.stdout.buffer.write((json.dumps(payload) + "\n").encode("utf-8"))
+            sys.stdout.buffer.flush()
+        loop.close()
+        return
+
     raw = sys.stdin.buffer.read().decode("utf-8", errors="ignore")
     try:
         req = json.loads(raw)

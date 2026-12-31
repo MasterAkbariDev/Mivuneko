@@ -753,7 +753,103 @@ export function App() {
         }
         await applyApproval(p);
       } else {
-        setMood(reply.mood ?? "happy");
+        const nextMood = reply.mood ?? "happy";
+        setMood(nextMood);
+        // Automatically perform a subtle organic body/head/gaze reaction matching the reply mood
+        // even when a compact local model leaves companionActions empty.
+        if (preferences.petExpression === "auto") {
+          const presets: Record<
+            string,
+            {
+              gaze: "camera" | "left" | "right" | "up" | "down" | "away";
+              head: [number, number, number];
+              chest: [number, number, number];
+              arm?: [number, number, number];
+              face: Record<string, number>;
+              breathing: number;
+            }
+          > = {
+            happy: {
+              gaze: "camera",
+              head: [-0.04, 0.08, -0.09],
+              chest: [-0.04, 0, 0.03],
+              arm: [-0.25, 0.35, 0.9],
+              face: { happy: 0.72 },
+              breathing: 1.15,
+            },
+            excited: {
+              gaze: "camera",
+              head: [-0.08, 0.04, 0.08],
+              chest: [-0.06, 0, 0],
+              arm: [-0.45, 0.5, 0.55],
+              face: { happy: 0.85, surprised: 0.32 },
+              breathing: 1.4,
+            },
+            curious: {
+              gaze: "right",
+              head: [0.05, -0.1, 0.16],
+              chest: [0.02, 0.05, 0],
+              face: { surprised: 0.25, relaxed: 0.25 },
+              breathing: 1.0,
+            },
+            sad: {
+              gaze: "down",
+              head: [0.2, -0.06, 0.08],
+              chest: [0.09, 0, 0],
+              face: { sad: 0.75 },
+              breathing: 0.78,
+            },
+            surprised: {
+              gaze: "camera",
+              head: [-0.1, 0, 0],
+              chest: [-0.05, 0, 0],
+              arm: [-0.2, 0.2, 0.85],
+              face: { surprised: 0.88 },
+              breathing: 1.35,
+            },
+            shy: {
+              gaze: "left",
+              head: [0.16, -0.16, -0.1],
+              chest: [0.04, -0.04, 0],
+              face: { happy: 0.3, relaxed: 0.48 },
+              breathing: 1.1,
+            },
+            angry: {
+              gaze: "camera",
+              head: [0.1, 0, 0],
+              chest: [0.06, 0, 0],
+              face: { angry: 0.78 },
+              breathing: 1.35,
+            },
+            thinking: {
+              gaze: "up",
+              head: [0.04, 0.16, -0.1],
+              chest: [0.02, 0, 0],
+              face: { relaxed: 0.32 },
+              breathing: 0.9,
+            },
+          };
+          const chosen = presets[nextMood] ?? presets.happy;
+          updatePreferences({
+            petGesture: {
+              arms: "rest",
+              head: "neutral",
+              tempo: 1,
+              intensity: 0.82,
+              duration: 4.5,
+              started: Date.now(),
+              breathing: chosen.breathing,
+              sway: 0.02,
+              gaze: chosen.gaze,
+              bones: {
+                head: chosen.head,
+                chest: chosen.chest,
+                ...(chosen.arm ? { rightUpperArm: chosen.arm } : {}),
+              },
+              face: chosen.face,
+            },
+          });
+        }
         if (preferences.voice !== "off" && isNative) {
           if (streamedAnyAudio && !codeShown) {
             const { sentences } = takeCompletedSentences(
@@ -1166,6 +1262,14 @@ export function App() {
             onClose={() => {
               setTaskQuestion(null);
               setComputerTask(null);
+              setTaskRunning(false);
+            }}
+            onError={(message) => {
+              setTaskQuestion(null);
+              setComputerTask(null);
+              setTaskRunning(false);
+              setError(message);
+              log(message);
             }}
             onBusyChange={(busy) => {
               if (activeRun.current === run.id) setTaskRunning(busy);
@@ -1315,13 +1419,13 @@ export function App() {
                   <h2>
                     {name} <span className="dot" />
                   </h2>
-                  {(busy || taskRunning || computerTask !== null) && (
+                  {(busy || taskRunning) && (
                     <span
-                      className={`header-skill-status ${taskRunning || computerTask !== null ? "is-skill" : ""}`}
+                      className={`header-skill-status ${taskRunning ? "is-skill" : ""}`}
                       role="status"
                     >
                       <span className="skill-pulse" aria-hidden="true" />
-                      {taskRunning || computerTask !== null
+                      {taskRunning
                         ? "Using computer skill · Esc to exit"
                         : "Thinking…"}
                     </span>
