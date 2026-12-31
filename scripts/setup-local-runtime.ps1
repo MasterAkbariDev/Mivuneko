@@ -11,7 +11,7 @@ $ConfigPath = [IO.Path]::GetFullPath($ConfigPath)
 New-Item -ItemType Directory -Path $Root -Force | Out-Null
 New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($ConfigPath)) -Force | Out-Null
 function Check-Exit { if ($LASTEXITCODE -ne 0) { throw "The runtime setup failed with exit code $LASTEXITCODE. Your previous setup is unchanged." } }
-function Emit-Progress([int]$pct, [string]$msg) { Write-Output "PROGRESS:$pct:$msg" }
+function Emit-Progress([int]$pct, [string]$msg) { Write-Output "PROGRESS:${pct}:${msg}" }
 
 $old = $null
 $preservedModel = ''

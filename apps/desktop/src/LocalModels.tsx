@@ -22,6 +22,7 @@ export function LocalModels() {
     [progress, setProgress] = useState<{ pct: number; stage: string } | null>(
       null,
     ),
+    [installError, setInstallError] = useState(""),
     [storage, setStorage] = useState<any>(null),
     [storageRoot, setStorageRoot] = useState(""),
     [storageBusy, setStorageBusy] = useState(false),
@@ -80,6 +81,7 @@ export function LocalModels() {
     if (isNative) void refresh();
   }, []);
   async function install(computerOnly: boolean) {
+    setInstallError("");
     setInstalling(computerOnly ? "computer" : "full");
     setProgress({
       pct: 5,
@@ -115,6 +117,7 @@ export function LocalModels() {
       setProgress({ pct: 100, stage: "Ready" });
       await refresh();
     } catch (e) {
+      setInstallError(String(e));
       setStatus(String(e));
       setProgress(null);
     } finally {
@@ -281,6 +284,11 @@ export function LocalModels() {
                 <b>{progress.pct}%</b>
               </span>
             </div>
+          )}
+          {installError && !installing && (
+            <p className="error" role="alert" style={{ margin: 0 }}>
+              {installError}
+            </p>
           )}
         </div>
       </div>
