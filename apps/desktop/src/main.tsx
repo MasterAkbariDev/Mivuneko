@@ -4,6 +4,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Pet } from "./Pet";
+import "@fontsource-variable/vazirmatn";
 import "./style.css";
 import "./redesign.css";
 import "./chat.css";

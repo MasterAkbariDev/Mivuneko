@@ -371,7 +371,7 @@ pub async fn ollama_chat(
             json!({
                 "role": "system",
                 "content": format!(
-                    "CRITICAL LANGUAGE LOCK: The user's next message is in {lang}. You MUST write the JSON `text` field ONLY in natural {lang}. Do NOT answer in English."
+                    "CRITICAL LANGUAGE LOCK: The user's next message is in {lang}. Write the ENTIRE JSON `text` field ONLY in natural {lang}. Do NOT append or mix in English sentences, greetings, or closings like 'What can I do for you?' or 'Let me know if you need anything!'."
                 )
             }),
         );

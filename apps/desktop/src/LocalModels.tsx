@@ -18,13 +18,17 @@ export function LocalModels() {
   const [models, setModels] = useState<string[]>([]),
     [details, setDetails] = useState<OllamaModelDetail[]>([]),
     [status, setStatus] = useState(""),
-    [installing, setInstalling] = useState(false),
+    [installing, setInstalling] = useState<"" | "computer" | "full">(""),
+    [progress, setProgress] = useState<{ pct: number; stage: string } | null>(
+      null,
+    ),
     [storage, setStorage] = useState<any>(null),
     [storageRoot, setStorageRoot] = useState(""),
     [storageBusy, setStorageBusy] = useState(false),
     [confirmRemoval, setConfirmRemoval] = useState(false),
     [runtime, setRuntime] = useState<{
       installed: boolean;
+      computerReady?: boolean;
       voiceReady: boolean;
     } | null>(null);
   async function refresh() {
@@ -75,24 +79,47 @@ export function LocalModels() {
   useEffect(() => {
     if (isNative) void refresh();
   }, []);
-  async function install() {
-    setInstalling(true);
-    setStatus("Preparing the local runtime…");
+  async function install(computerOnly: boolean) {
+    setInstalling(computerOnly ? "computer" : "full");
+    setProgress({
+      pct: 5,
+      stage: computerOnly
+        ? "Preparing computer skill runtime (~60 MB)…"
+        : "Preparing full runtime (PyTorch + Qwen3-TTS)…",
+    });
+    setStatus(
+      computerOnly
+        ? "Setting up lightweight desktop automation…"
+        : "Preparing the local runtime…",
+    );
     const { listen } = await import("@tauri-apps/api/event");
-    const off = await listen<{ stage: string }>("local-runtime-progress", (e) =>
-      setStatus(e.payload.stage),
+    const off = await listen<{ stage: string; percent?: number }>(
+      "local-runtime-progress",
+      (e) => {
+        setStatus(e.payload.stage);
+        setProgress((prev) => ({
+          pct:
+            typeof e.payload.percent === "number"
+              ? e.payload.percent
+              : Math.min(92, (prev?.pct ?? 10) + 4),
+          stage: e.payload.stage,
+        }));
+      },
     );
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("install_local_runtime", {
         storageRoot: storageRoot.trim() || null,
+        computerOnly,
       });
+      setProgress({ pct: 100, stage: "Ready" });
       await refresh();
     } catch (e) {
       setStatus(String(e));
+      setProgress(null);
     } finally {
       off();
-      setInstalling(false);
+      setInstalling("");
     }
   }
   async function manageStorage(action: "cleanup" | "remove-expressive") {
@@ -199,41 +226,116 @@ export function LocalModels() {
         >
           Use local conversation
         </button>
-        {runtime?.installed && (
-          <button onClick={() => updatePreferences({ voiceProvider: "local" })}>
-            Use fast character voice
-          </button>
-        )}
-        {runtime?.voiceReady && (
-          <button onClick={() => updatePreferences({ voiceProvider: "qwen" })}>
-            Use experimental expressive voice
-          </button>
-        )}
-        {
-          <button
-            disabled={!isNative || installing || storageBusy}
-            onClick={() => void install()}
-          >
-            {installing
-              ? "Installing local helper…"
-              : runtime?.installed
-                ? "Update local helper"
-                : "Install optional helper (GPU voice + automation · up to 13 GB)"}
-          </button>
-        }
+      </div>
+      <div className="runtime-list" aria-label="Optional runtimes">
+        <div className={`runtime-card ${runtime?.installed ? "is-ready" : ""}`}>
+          <div className="runtime-card-head">
+            <div>
+              <strong>
+                Computer skill runtime
+                <em className={runtime?.installed ? "ok" : "no"}>
+                  {runtime?.installed ? "installed" : "not installed"}
+                </em>
+              </strong>
+              <small className="tags">
+                <span>~60 MB</span>
+                <span>Python venv</span>
+                <span>No Qwen3-TTS</span>
+                <span>No PyTorch</span>
+              </small>
+            </div>
+            <button
+              type="button"
+              className={runtime?.installed ? "" : "primary"}
+              disabled={!isNative || !!installing || storageBusy}
+              onClick={() => void install(true)}
+            >
+              {installing === "computer"
+                ? "Installing…"
+                : runtime?.installed
+                  ? "Repair / Reinstall"
+                  : "Install · ~60 MB"}
+            </button>
+          </div>
+          <p className="hint">
+            Enables window inspection, desktop UI control, and workspace
+            automation (<code>computer.py</code>). Recommended when you already
+            use Edge neural voice.
+          </p>
+          {installing === "computer" && progress && (
+            <div
+              className="runtime-progress"
+              role="progressbar"
+              aria-valuenow={progress.pct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div className="runtime-progress-track">
+                <div
+                  className="runtime-progress-fill"
+                  style={{ width: `${Math.max(4, progress.pct)}%` }}
+                />
+              </div>
+              <span className="runtime-progress-meta">
+                <span>{progress.stage}</span>
+                <b>{progress.pct}%</b>
+              </span>
+            </div>
+          )}
+        </div>
       </div>
       <details className="voice-storage">
         <summary>
-          Local voice storage
+          Optional GPU voice (Qwen3-TTS) &amp; storage
           {storage
             ? ` · ${gb(storage.runtimeBytes + storage.speechBytes)}`
             : ""}
         </summary>
         <p className="hint">
-          Voice engines and models are optional downloads. Character voice
-          profiles, recordings, conversations and settings are kept separately
-          and are never cleaned here.
+          Not needed while using Edge neural voice. Install only if you want
+          local GPU Qwen3-TTS synthesis (PyTorch + model, up to 13 GB).
+          Character profiles, recordings, conversations and settings are always
+          kept separately.
         </p>
+        {installing === "full" && progress && (
+          <div
+            className="runtime-progress"
+            role="progressbar"
+            aria-valuenow={progress.pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div className="runtime-progress-track">
+              <div
+                className="runtime-progress-fill"
+                style={{ width: `${Math.max(4, progress.pct)}%` }}
+              />
+            </div>
+            <span className="runtime-progress-meta">
+              <span>{progress.stage}</span>
+              <b>{progress.pct}%</b>
+            </span>
+          </div>
+        )}
+        <div className="local-model-actions">
+          <button
+            disabled={!isNative || !!installing || storageBusy}
+            onClick={() => void install(false)}
+          >
+            {installing === "full"
+              ? "Installing Qwen3-TTS…"
+              : runtime?.voiceReady
+                ? "Update GPU voice (Qwen3-TTS)"
+                : "Install optional GPU voice · up to 13 GB"}
+          </button>
+          {runtime?.voiceReady && (
+            <button
+              onClick={() => updatePreferences({ voiceProvider: "qwen" })}
+            >
+              Use Qwen3-TTS voice
+            </button>
+          )}
+        </div>
         {storage && (
           <p>
             Runtime {gb(storage.runtimeBytes)} · Speech{" "}
@@ -253,7 +355,7 @@ export function LocalModels() {
             placeholder={storage?.runtimeRoot || "Default app storage"}
             value={storageRoot}
             onChange={(e) => setStorageRoot(e.target.value)}
-            disabled={installing || storageBusy}
+            disabled={!!installing || storageBusy}
           />
         </label>
         <p className="hint">
@@ -265,7 +367,7 @@ export function LocalModels() {
         <div className="local-model-actions">
           <button
             disabled={
-              !isNative || !runtime?.installed || installing || storageBusy
+              !isNative || !runtime?.installed || !!installing || storageBusy
             }
             onClick={() => void manageStorage("cleanup")}
           >
@@ -275,7 +377,7 @@ export function LocalModels() {
           </button>
           {!!storage?.modelBytes && (
             <button
-              disabled={installing || storageBusy}
+              disabled={!!installing || storageBusy}
               onClick={() => setConfirmRemoval(true)}
             >
               Remove expressive model · {gb(storage.modelBytes)}

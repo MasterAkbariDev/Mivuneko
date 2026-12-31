@@ -98,9 +98,9 @@ function BlockView({ block }: { block: Block }) {
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
       return (
-        <Tag>
+        <Tag dir="auto">
           {block.items.map((item, i) => (
-            <li key={i}>
+            <li key={i} dir="auto">
               <Inlines items={item} />
             </li>
           ))}
@@ -109,7 +109,7 @@ function BlockView({ block }: { block: Block }) {
     }
     case "quote":
       return (
-        <blockquote>
+        <blockquote dir="auto">
           <Inlines items={block.inline} />
         </blockquote>
       );
@@ -117,7 +117,7 @@ function BlockView({ block }: { block: Block }) {
       return <hr />;
     default:
       return (
-        <p>
+        <p dir="auto">
           <Inlines items={block.inline} />
         </p>
       );
@@ -126,7 +126,7 @@ function BlockView({ block }: { block: Block }) {
 // Assistant replies: Markdown subset with code panels. No raw HTML is ever rendered.
 export function Markdown({ text }: { text: string }) {
   return (
-    <div className="md">
+    <div className="md" dir="auto">
       {parseMarkdown(text).map((block, i) => (
         <BlockView key={i} block={block} />
       ))}

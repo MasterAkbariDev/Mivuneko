@@ -328,16 +328,44 @@ impl Drop for Runtime {
         terminate_owned(self.pid.swap(0, Ordering::SeqCst));
     }
 }
+fn dir_bytes(path: &std::path::Path, depth: usize) -> u64 {
+    if depth == 0 {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| {
+            let Ok(meta) = entry.metadata() else {
+                return 0;
+            };
+            if meta.is_file() {
+                meta.len()
+            } else if meta.is_dir() {
+                dir_bytes(&entry.path(), depth - 1)
+            } else {
+                0
+            }
+        })
+        .sum()
+}
+
 #[tauri::command]
 pub fn local_runtime_status(window: tauri::Window, app: tauri::AppHandle) -> Result<Value, String> {
     if window.label() != "main" {
         return Err("Main window only".into());
     }
     match config(&app) {
-        Ok(c) => Ok(
-            json!({"installed":true,"voiceReady":c.model_dir.join("config.json").is_file(),"python":c.python,"modelDir":c.model_dir}),
-        ),
-        Err(_) => Ok(json!({"installed":false,"voiceReady":false})),
+        Ok(c) => Ok(json!({
+            "installed": c.python.is_file(),
+            "computerReady": c.python.is_file(),
+            "voiceReady": !c.model_dir.as_os_str().is_empty() && c.model_dir.join("config.json").is_file(),
+            "python": c.python,
+            "modelDir": c.model_dir
+        })),
+        Err(_) => Ok(json!({"installed":false,"computerReady":false,"voiceReady":false})),
     }
 }
 #[tauri::command]
@@ -349,6 +377,7 @@ pub async fn install_local_runtime(
     window: tauri::Window,
     app: tauri::AppHandle,
     storage_root: Option<String>,
+    computer_only: Option<bool>,
 ) -> Result<(), String> {
     use tauri::Emitter;
     if window.label() != "main" {
@@ -361,7 +390,7 @@ pub async fn install_local_runtime(
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move||{
-        let _guard = STORAGE_BUSY.try_lock().map_err(|_| "Voice storage is busy")?;
+        let _guard = STORAGE_BUSY.try_lock().map_err(|_| "Runtime storage is busy")?;
         use std::os::windows::process::CommandExt;
         let path=helper(&app,"setup-local-runtime.ps1",include_str!("../../../../scripts/setup-local-runtime.ps1"))?;
         let data = app.path().app_data_dir().map_err(|_| "App data unavailable")?;
@@ -377,9 +406,30 @@ pub async fn install_local_runtime(
         } else { data.join("local-runtime") };
         let manager=helper(&app,"voice-storage.py",include_str!("../../../../scripts/voice-storage.py"))?;
         let worker=helper(&app,"voice_worker.py",include_str!("../../../../services/local-runtime/worker.py"))?;
-        let mut child=Command::new("powershell.exe").creation_flags(0x08000000).args(["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File"]).arg(path).arg("-Root").arg(&root).arg("-ConfigPath").arg(data.join("local-runtime.json")).arg("-StorageManager").arg(manager).arg("-Worker").arg(worker).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_|"Could not start the local runtime installer. Install Python 3.12 first.".to_string())?;
-        for line in BufReader::new(child.stdout.take().ok_or("Installer output unavailable")?).lines().map_while(Result::ok){let _=app.emit("local-runtime-progress",json!({"stage":line.chars().take(200).collect::<String>()}));}
-        if !child.wait().map_err(|e|e.to_string())?.success(){return Err("Local runtime installation failed. Check Internet access, disk space and Python 3.12.".into());}
+        let mut cmd = Command::new("powershell.exe");
+        cmd.creation_flags(0x08000000)
+            .args(["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File"])
+            .arg(path)
+            .arg("-Root").arg(&root)
+            .arg("-ConfigPath").arg(data.join("local-runtime.json"))
+            .arg("-StorageManager").arg(manager)
+            .arg("-Worker").arg(worker);
+        if computer_only.unwrap_or(false) {
+            cmd.arg("-ComputerOnly");
+        }
+        let mut child=cmd.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_|"Could not start the local runtime installer. Install Python 3.12 first.".to_string())?;
+        for line in BufReader::new(child.stdout.take().ok_or("Installer output unavailable")?).lines().map_while(Result::ok){
+            if let Some(rest) = line.strip_prefix("PROGRESS:") {
+                if let Some((pct, stage)) = rest.split_once(':') {
+                    if let Ok(percent) = pct.trim().parse::<u8>() {
+                        let _ = app.emit("local-runtime-progress", json!({"stage": stage.trim().chars().take(200).collect::<String>(), "percent": percent.min(100)}));
+                        continue;
+                    }
+                }
+            }
+            let _=app.emit("local-runtime-progress",json!({"stage":line.chars().take(200).collect::<String>()}));
+        }
+        if !child.wait().map_err(|e|e.to_string())?.success(){return Err("Runtime installation failed. Check Internet access, disk space, and that Python 3.10+ (3.12 recommended) is installed.".into());}
         Ok(())
     }).await.map_err(|_|"Runtime installation failed")?
     }
@@ -403,6 +453,21 @@ pub async fn local_voice_storage(
             .try_lock()
             .map_err(|_| "Voice storage is busy")?;
         let c = config(&app)?;
+        if action == "inventory" && c.model_dir.as_os_str().is_empty() {
+            let root = c
+                .python
+                .parent()
+                .and_then(|p| p.parent())
+                .map(PathBuf::from)
+                .unwrap_or_default();
+            return Ok(json!({
+                "runtimeBytes": dir_bytes(&root, 8),
+                "speechBytes": 0,
+                "modelBytes": 0,
+                "reclaimableBytes": 0,
+                "runtimeRoot": root,
+            }));
+        }
         if action != "inventory" {
             runtime.generation.fetch_add(1, Ordering::SeqCst);
             let mut voice = runtime.voice.lock().map_err(|_| "Voice runtime busy")?;

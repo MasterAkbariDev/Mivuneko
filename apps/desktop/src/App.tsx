@@ -323,9 +323,13 @@ export function App() {
     setSpeechContext(lastReply?.text ?? "");
     publishPet(
       mood,
-      latest?.role === "assistant" ? speakable(latest) : "Thinking…",
+      latest?.role === "assistant"
+        ? speakable(latest)
+        : mood === "thinking" && busy
+          ? "Thinking…"
+          : "",
     );
-  }, [mood, messages]);
+  }, [mood, messages, busy]);
   useEffect(() => {
     if (!onboard && !pending && !showApps) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -1488,7 +1492,7 @@ export function App() {
                       {m.role === "assistant" ? (
                         <Markdown text={m.text} />
                       ) : (
-                        <p>{m.text}</p>
+                        <p dir="auto">{m.text}</p>
                       )}
                     </div>
                     {taskRuns.filter((run) => run.anchor === i).map(renderTask)}
@@ -1567,7 +1571,7 @@ export function App() {
                 {liveTranscript && !busy ? (
                   <div className="message user" aria-live="polite">
                     <small>YOU · listening</small>
-                    <p>{liveTranscript}</p>
+                    <p dir="auto">{liveTranscript}</p>
                   </div>
                 ) : null}
                 {busy && streaming ? (
@@ -1640,6 +1644,7 @@ export function App() {
                   </label>
                   <textarea
                     id="message"
+                    dir="auto"
                     maxLength={4000}
                     placeholder={`Message ${name}…`}
                     value={input}

@@ -657,7 +657,7 @@ export function Pet() {
               aria-live="polite"
               data-pet-control
             >
-              <p>
+              <p dir="auto">
                 {bubble || (mood === "listening" ? "Listening…" : session.text)}
               </p>
             </div>
