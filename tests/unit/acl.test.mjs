@@ -26,6 +26,7 @@ const allowed = (file) =>
 // history, credentials, installs, screen capture and model chat.
 const sensitive = [
   "ollama_models",
+  "ollama_model_details",
   "ollama_chat",
   "ollama_analyze_screen",
   "install_local_runtime",
@@ -60,6 +61,13 @@ const sensitive = [
   "hermes_chat",
   "gemini_chat",
   "gemini_chat_stream",
+  "list_gemini_models",
+  "configure_openrouter",
+  "openrouter_status",
+  "clear_openrouter",
+  "openrouter_models",
+  "openrouter_chat",
+  "cancel_openrouter",
   "groq_chat",
   "configure_global_shortcuts",
 ];

@@ -108,3 +108,19 @@ test("takeCompletedSentences streams complete prose without cutting words or cod
   const flushed = takeCompletedSentences("Here is the idea. Done", 18, true);
   assert.deepEqual(flushed.sentences, ["Done"]);
 });
+
+test("parseCompanionActions normalizes harmless expression and verb aliases", () => {
+  const parsed = parseCompanionActions([
+    { kind: "expression", expression: "curious" },
+    { kind: "wave" },
+    { kind: "walk", destination: "left" },
+  ]);
+  assert.equal(parsed.length, 3);
+  assert.deepEqual(parsed[0], { kind: "expression", expression: "thinking" });
+  assert.equal(parsed[1].kind, "gesture");
+  assert.deepEqual(parsed[2], {
+    kind: "move",
+    gait: "walk",
+    destination: "left",
+  });
+});

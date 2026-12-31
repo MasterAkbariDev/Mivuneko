@@ -8,6 +8,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+pub mod companion_engine;
 /// Where whisper lives, from voice.json / environment.
 #[derive(Clone, Default)]
 pub struct WhisperConfig {

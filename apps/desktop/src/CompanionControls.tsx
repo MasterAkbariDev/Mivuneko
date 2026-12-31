@@ -72,7 +72,7 @@ export function CompanionControls() {
         walk somewhere, run, sit down or resume automatic behavior.
       </p>
       <label className="setting">
-        Expression preview
+        Expression mode
         <CustomSelect
           aria-label="Pet expression"
           value={p.petExpression}
@@ -82,7 +82,7 @@ export function CompanionControls() {
             })
           }
         >
-          <option value="auto">Automatic</option>
+          <option value="auto">Automatic (driven by AI &amp; feelings)</option>
           {[
             ...Object.keys(lunaModel.poses),
             "bored",
@@ -91,11 +91,25 @@ export function CompanionControls() {
             "embarrassed",
           ].map((pose) => (
             <option key={pose} value={pose}>
-              {pose.charAt(0).toUpperCase() + pose.slice(1)}
+              Manual override · {pose.charAt(0).toUpperCase() + pose.slice(1)}
             </option>
           ))}
         </CustomSelect>
       </label>
+      {p.petExpression !== "auto" && (
+        <div className="override-banner" role="status">
+          <span>
+            Manual expression override is active (<b>{p.petExpression}</b>) — it
+            currently overrides live AI mood &amp; status.
+          </span>
+          <button
+            type="button"
+            onClick={() => updatePreferences({ petExpression: "auto" })}
+          >
+            Reset to Automatic
+          </button>
+        </div>
+      )}
       <label className="setting">
         Hearts, sparkles & mood effects
         <input

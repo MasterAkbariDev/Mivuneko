@@ -1,10 +1,23 @@
 import { CustomSelect } from "./CustomSelect";
 import { useEffect, useState } from "react";
 import { isNative } from "./broker";
+import { setActiveModelCaps } from "./modelCapabilities";
 import { usePreferences, updatePreferences } from "./preferences";
+interface OllamaModelDetail {
+  name: string;
+  sizeBytes: number;
+  family: string;
+  parameterSize: string;
+  quantization: string;
+  vision: boolean;
+  tools: boolean;
+  thinking: boolean;
+  files: boolean;
+}
 export function LocalModels() {
   const p = usePreferences();
   const [models, setModels] = useState<string[]>([]),
+    [details, setDetails] = useState<OllamaModelDetail[]>([]),
     [status, setStatus] = useState(""),
     [installing, setInstalling] = useState(false),
     [storage, setStorage] = useState<any>(null),
@@ -19,9 +32,10 @@ export function LocalModels() {
     setStatus("Checking local models…");
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      const [r, m] = await Promise.allSettled([
+      const [r, m, d] = await Promise.allSettled([
         invoke<any>("local_runtime_status"),
         invoke<any>("ollama_models"),
+        invoke<{ models: OllamaModelDetail[] }>("ollama_model_details"),
       ]);
       if (r.status === "fulfilled") setRuntime(r.value);
       if (r.status === "fulfilled" && r.value?.installed) {
@@ -35,8 +49,25 @@ export function LocalModels() {
       }
       const available = m.status === "fulfilled" ? (m.value?.models ?? []) : [];
       setModels(available.map((v: any) => v.name));
+      const detailList =
+        d.status === "fulfilled" && Array.isArray(d.value?.models)
+          ? d.value.models
+          : [];
+      setDetails(detailList);
+      const selectedDetail = detailList.find(
+        (item) => item.name === p.ollamaModel,
+      );
+      if (selectedDetail) {
+        setActiveModelCaps({
+          vision: selectedDetail.vision,
+          files: selectedDetail.files,
+          tools: selectedDetail.tools,
+          thinking: selectedDetail.thinking,
+          label: selectedDetail.name,
+        });
+      }
       setStatus(
-        `${m.status === "fulfilled" ? available.length + " installed models" : "Ollama is not running"} · ${r.status === "fulfilled" && r.value?.voiceReady ? "expressive voice ready" : "voice setup needed"}`,
+        `${m.status === "fulfilled" ? available.length + " installed models" : "Ollama is not running"} · ${r.status === "fulfilled" && r.value?.voiceReady ? "local helper ready" : "local helper optional"}`,
       );
     } catch (e) {
       setStatus(String(e));
@@ -95,10 +126,63 @@ export function LocalModels() {
       <h3>Local models</h3>
       <p className="hint">
         Conversation, screen understanding and computer sessions can run through
-        Ollama on this device. Fast character voice runs on the CPU. Qwen3-TTS
-        offers experimental expressive delivery with longer preparation and
-        higher GPU use.
+        Ollama on this device. Fast character voice runs on the CPU. The
+        optional local helper is a private Python environment used only for GPU
+        Qwen3-TTS voice and Windows desktop automation (not required for Ollama
+        chat or TinyASR speech-to-text).
       </p>
+      {details.length > 0 && (
+        <div className="model-card-grid" role="list" aria-label="Ollama models">
+          {details.map((item) => {
+            const selected = p.ollamaModel === item.name;
+            return (
+              <button
+                key={item.name}
+                type="button"
+                className={`model-card ${selected ? "is-selected" : ""}`}
+                aria-pressed={selected}
+                onClick={() => {
+                  updatePreferences({
+                    ollamaModel: item.name,
+                    backend: "ollama",
+                  });
+                  setActiveModelCaps({
+                    vision: item.vision,
+                    files: item.files,
+                    tools: item.tools,
+                    thinking: item.thinking,
+                    label: item.name,
+                  });
+                }}
+              >
+                <span className="model-card-title">{item.name}</span>
+                <span className="model-card-meta">
+                  {[
+                    item.parameterSize,
+                    item.quantization,
+                    item.sizeBytes ? gb(item.sizeBytes) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || item.family}
+                </span>
+                <span className="cap-badges">
+                  {item.vision && (
+                    <span className="cap-badge vision">Vision</span>
+                  )}
+                  {item.files && <span className="cap-badge files">Files</span>}
+                  {item.tools && <span className="cap-badge tools">Tools</span>}
+                  {item.thinking && (
+                    <span className="cap-badge think">Thinking</span>
+                  )}
+                  {!item.vision && !item.tools && !item.thinking && (
+                    <span className="cap-badge">Text only</span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <label className="setting">
         Ollama model
         <CustomSelect
@@ -138,10 +222,10 @@ export function LocalModels() {
             onClick={() => void install()}
           >
             {installing
-              ? "Installing local runtime…"
+              ? "Installing local helper…"
               : runtime?.installed
-                ? "Update local runtime"
-                : "Install expressive voice & computer runtime · up to 13 GB"}
+                ? "Update local helper"
+                : "Install optional helper (GPU voice + automation · up to 13 GB)"}
           </button>
         }
       </div>

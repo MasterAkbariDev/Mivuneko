@@ -23,6 +23,86 @@ pub fn client() -> Result<reqwest::Client, String> {
 pub async fn generate(model: &str, messages: Value, format: Value) -> Result<Value, String> {
     generate_with_reasoning(model, messages, format, false).await
 }
+/// Extracts and parses a JSON object even when a local model wraps it in markdown fences
+/// or includes brief prose before/after the object.
+pub fn extract_json_object(raw: &str) -> Result<Value, String> {
+    let trimmed = raw.trim();
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        if value.is_object() {
+            return Ok(value);
+        }
+    }
+    let unfenced = trimmed
+        .strip_prefix("```json")
+        .or_else(|| trimmed.strip_prefix("```JSON"))
+        .or_else(|| trimmed.strip_prefix("```"))
+        .map(|s| s.trim_start())
+        .and_then(|s| s.strip_suffix("```").or(Some(s)))
+        .unwrap_or(trimmed)
+        .trim();
+    if let Ok(value) = serde_json::from_str::<Value>(unfenced) {
+        if value.is_object() {
+            return Ok(value);
+        }
+    }
+    // Locate the outermost balanced {...} slice.
+    let bytes = unfenced.as_bytes();
+    let start = bytes
+        .iter()
+        .position(|&b| b == b'{')
+        .ok_or("The local model returned invalid action JSON")?;
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut escape = false;
+    let mut end = None;
+    for (i, &b) in bytes.iter().enumerate().skip(start) {
+        if in_str {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(i + 1);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let slice = &unfenced[start..end.ok_or("The local model returned invalid action JSON")?];
+    if let Ok(value) = serde_json::from_str::<Value>(slice) {
+        if value.is_object() {
+            return Ok(value);
+        }
+    }
+    // Clean trailing commas before } or ] (common local-model slip).
+    let mut cleaned = String::with_capacity(slice.len());
+    let chars: Vec<char> = slice.chars().collect();
+    for i in 0..chars.len() {
+        if chars[i] == ',' {
+            let mut j = i + 1;
+            while j < chars.len() && chars[j].is_whitespace() {
+                j += 1;
+            }
+            if j < chars.len() && (chars[j] == '}' || chars[j] == ']') {
+                continue;
+            }
+        }
+        cleaned.push(chars[i]);
+    }
+    serde_json::from_str(&cleaned)
+        .map_err(|_| "The local model returned invalid action JSON".into())
+}
 pub async fn generate_with_reasoning(
     model: &str,
     messages: Value,
@@ -32,23 +112,112 @@ pub async fn generate_with_reasoning(
     if model.is_empty() || model.len() > 120 {
         return Err("Choose an installed Ollama model".into());
     }
-    let response=client()?.post("http://127.0.0.1:11434/api/chat").json(&json!({"model":model,"messages":messages,"stream":false,"think":reasoning,"format":format,"options":{"num_ctx":4096,"num_predict":if reasoning {2048} else {1024},"temperature":0.3},"keep_alive":"5m"})).send().await.map_err(|e| if e.is_timeout() { "Ollama timed out. Check if the model is still loading or choose a smaller model.".to_string() } else { "Ollama is unavailable. Start Ollama on this device.".to_string() })?;
-    if !response.status().is_success() {
-        return Err(format!("Ollama returned HTTP {}", response.status()));
+    let http = client()?;
+    for attempt in 0..2 {
+        let mut req_messages = messages.clone();
+        if attempt == 1 {
+            if let Some(arr) = req_messages.as_array_mut() {
+                arr.push(json!({
+                    "role": "user",
+                    "content": "Your previous output was not valid JSON. Return ONLY a single valid JSON object matching the required schema, with no markdown fences or extra text."
+                }));
+            }
+        }
+        let response = http
+            .post("http://127.0.0.1:11434/api/chat")
+            .json(&json!({
+                "model": model,
+                "messages": req_messages,
+                "stream": false,
+                "think": if attempt == 0 { reasoning } else { false },
+                "format": format,
+                "options": {
+                    "num_ctx": 4096,
+                    "num_predict": if reasoning && attempt == 0 { 2560 } else { 1536 },
+                    "temperature": if attempt == 0 { 0.3 } else { 0.1 }
+                },
+                "keep_alive": "5m"
+            }))
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_timeout() {
+                    "Ollama timed out. Check if the model is still loading or choose a smaller model.".to_string()
+                } else {
+                    "Ollama is unavailable. Start Ollama on this device.".to_string()
+                }
+            })?;
+        if !response.status().is_success() {
+            return Err(format!("Ollama returned HTTP {}", response.status()));
+        }
+        let body: Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid Ollama response")?;
+        if body["done"] != true {
+            if attempt == 0 {
+                continue;
+            }
+            return Err("Ollama did not finish the reply".into());
+        }
+        let content = body["message"]["content"].as_str().unwrap_or("");
+        match extract_json_object(content) {
+            Ok(parsed) => return Ok(parsed),
+            Err(err) if attempt == 1 => return Err(err),
+            Err(_) => continue,
+        }
     }
-    let body: Value = response
+    Err("The local model returned invalid action JSON".into())
+}
+#[tauri::command]
+pub async fn ollama_model_details(window: tauri::Window) -> Result<Value, String> {
+    main_only(&window)?;
+    let http = client()?;
+    let tags: Value = http
+        .get("http://127.0.0.1:11434/api/tags")
+        .send()
+        .await
+        .map_err(|_| "Start Ollama to use local models")?
         .json()
         .await
-        .map_err(|_| "Invalid Ollama response")?;
-    if body["done"] != true {
-        return Err("Ollama did not finish the reply".into());
+        .map_err(|_| "Invalid Ollama model list")?;
+    let mut detailed = Vec::new();
+    for item in tags["models"].as_array().into_iter().flatten().take(40) {
+        let name = item["name"].as_str().unwrap_or("").to_owned();
+        if name.is_empty() {
+            continue;
+        }
+        let show: Value = match http
+            .post("http://127.0.0.1:11434/api/show")
+            .json(&json!({ "model": name }))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => r.json::<Value>().await.unwrap_or(Value::Null),
+            _ => Value::Null,
+        };
+        let caps: Vec<String> = show["capabilities"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.as_str().map(str::to_owned))
+            .collect();
+        let details = &show["details"];
+        let fallback_details = &item["details"];
+        detailed.push(json!({
+            "name": name,
+            "sizeBytes": item["size"].as_u64().unwrap_or(0),
+            "family": details["family"].as_str().or_else(|| fallback_details["family"].as_str()).unwrap_or(""),
+            "parameterSize": details["parameter_size"].as_str().or_else(|| fallback_details["parameter_size"].as_str()).unwrap_or(""),
+            "quantization": details["quantization_level"].as_str().or_else(|| fallback_details["quantization_level"].as_str()).unwrap_or(""),
+            "vision": caps.iter().any(|c| c == "vision"),
+            "tools": caps.iter().any(|c| c == "tools"),
+            "thinking": caps.iter().any(|c| c == "thinking"),
+            "files": caps.iter().any(|c| c == "vision" || c == "tools"),
+            "capabilities": caps,
+        }));
     }
-    serde_json::from_str(
-        body["message"]["content"]
-            .as_str()
-            .ok_or("Ollama returned no text")?,
-    )
-    .map_err(|_| "The local model returned invalid action JSON".into())
+    Ok(json!({ "models": detailed }))
 }
 #[tauri::command]
 pub async fn ollama_models(window: tauri::Window) -> Result<Value, String> {
@@ -180,4 +349,19 @@ pub async fn ollama_analyze_screen(
         .as_str()
         .ok_or("The model returned no screen explanation")?
         .to_owned())
+}
+
+#[cfg(test)]
+mod json_extract_tests {
+    use super::*;
+
+    #[test]
+    fn extracts_fenced_and_trailing_comma_json() {
+        let fenced =
+            "Sure! Here it is:\n```json\n{\"kind\":\"finish\",\"reason\":\"done\",}\n```\n";
+        let v = extract_json_object(fenced).unwrap();
+        assert_eq!(v["kind"], "finish");
+        assert_eq!(v["reason"], "done");
+        assert!(extract_json_object("plain prose with no braces").is_err());
+    }
 }

@@ -37,8 +37,10 @@ export function agentFor(
     | "auto"
     | "gemini"
     | "groq"
+    | "openrouter"
     | "gemini-only"
     | "groq-only"
+    | "openrouter-only"
     | "ollama",
 
   identity?: string,
@@ -47,8 +49,8 @@ export function agentFor(
   const backend =
     choice === "gemini-only"
       ? "gemini"
-      : choice === "groq-only"
-        ? "groq"
+      : choice === "openrouter-only" || choice === "groq-only"
+        ? "openrouter"
         : choice;
   return {
     async reply(text, mode, signal, history = [], onProgress) {
@@ -59,15 +61,19 @@ export function agentFor(
         );
       const { invoke } = await import("@tauri-apps/api/core");
       if (backend === "auto") {
-        const [gemini, groq] = await Promise.all([
+        const [gemini, openrouter, groq] = await Promise.all([
           invoke<{ configured: boolean }>("gemini_status").catch(() => ({
+            configured: false,
+          })),
+          invoke<{ configured: boolean }>("openrouter_status").catch(() => ({
             configured: false,
           })),
           invoke<boolean>("groq_status").catch(() => false),
         ]);
-        const choices: ("gemini" | "groq")[] = [];
+        const choices: ("gemini" | "openrouter" | "groq")[] = [];
         if (gemini?.configured) choices.push("gemini");
-        if (groq) choices.push("groq");
+        if (openrouter?.configured) choices.push("openrouter");
+        else if (groq) choices.push("groq");
         if (!choices.length)
           throw Error(
             "No conversation provider is connected. Add your credentials in Settings → Connections.",
@@ -125,17 +131,29 @@ export function agentFor(
       const requestId = crypto.randomUUID();
       const cancel = () => {
         if (backend === "ollama") void invoke("cancel_ollama", { requestId });
-        if (backend === "gemini" || backend === "groq")
-          void invoke(backend === "gemini" ? "cancel_gemini" : "cancel_groq", {
-            requestId,
-          });
+        if (
+          backend === "gemini" ||
+          backend === "groq" ||
+          backend === "openrouter"
+        )
+          void invoke(
+            backend === "gemini"
+              ? "cancel_gemini"
+              : backend === "openrouter"
+                ? "cancel_openrouter"
+                : "cancel_groq",
+            { requestId },
+          );
       };
       signal.addEventListener("abort", cancel, { once: true });
       let answer: string;
       let raw = "";
       const { listen } = await import("@tauri-apps/api/event");
       const unlisten =
-        backend === "gemini" || backend === "groq" || backend === "ollama"
+        backend === "gemini" ||
+        backend === "groq" ||
+        backend === "openrouter" ||
+        backend === "ollama"
           ? await listen<{ requestId: string; delta: string }>(
               "provider-stream",
               (event) => {
@@ -161,9 +179,11 @@ export function agentFor(
               ? "gemini_chat_stream"
               : backend === "ollama"
                 ? "ollama_chat"
-                : backend === "groq"
-                  ? "groq_chat"
-                  : "hermes_chat",
+                : backend === "openrouter"
+                  ? "openrouter_chat"
+                  : backend === "groq"
+                    ? "groq_chat"
+                    : "hermes_chat",
             {
               messages,
               mode,
@@ -177,7 +197,17 @@ export function agentFor(
                       ),
                     ).ollamaModel,
                   }
-                : {}),
+                : backend === "openrouter"
+                  ? {
+                      model:
+                        parsePreferences(
+                          JSON.parse(
+                            localStorage.getItem("mivuneko.preferences.v1") ||
+                              "null",
+                          ),
+                        ).openrouterModel || null,
+                    }
+                  : {}),
             },
           ),
           signal,

@@ -1,5 +1,6 @@
 import { CustomSelect } from "./CustomSelect";
 import { GeminiSettings } from "./GeminiSettings";
+import { OpenRouterSettings } from "./OpenRouterSettings";
 import { LocalModels } from "./LocalModels";
 import { useState } from "react";
 import { usePreferences, updatePreferences } from "./preferences";
@@ -7,6 +8,8 @@ import { isNative } from "./broker";
 export function BackendSettings() {
   const p = usePreferences();
   const [status, setStatus] = useState("");
+  const isOpenRouter =
+    p.backend === "openrouter-only" || p.backend === "groq-only";
   return (
     <section>
       <h3>Reasoning and conversation history</h3>
@@ -14,7 +17,7 @@ export function BackendSettings() {
         Agent backend
         <CustomSelect
           aria-label="Agent backend"
-          value={p.backend}
+          value={p.backend === "groq-only" ? "openrouter-only" : p.backend}
           onChange={(e) =>
             updatePreferences({ backend: e.target.value as typeof p.backend })
           }
@@ -23,13 +26,13 @@ export function BackendSettings() {
             Local · Ollama
           </option>
           <option value="auto" disabled={!isNative}>
-            Automatic · Gemini + Groq
+            Automatic · Gemini + OpenRouter
           </option>
           <option value="gemini-only" disabled={!isNative}>
             Gemini only
           </option>
-          <option value="groq-only" disabled={!isNative}>
-            Groq only
+          <option value="openrouter-only" disabled={!isNative}>
+            OpenRouter only
           </option>
           <option value="offline">Offline utilities</option>
           <option value="hermes" disabled={!isNative}>
@@ -39,15 +42,21 @@ export function BackendSettings() {
       </label>
       {p.backend === "auto" && (
         <p className="hint">
-          Configured Gemini and Groq providers alternate between turns. If one
-          fails, the other is tried; no duplicate simultaneous requests.
-          Conversation text is sent to the selected provider.
+          Configured Gemini and OpenRouter providers alternate between turns. If
+          one fails, the other is tried automatically.
         </p>
       )}
-      {(p.backend === "gemini-only" || p.backend === "groq-only") && (
+      {(p.backend === "gemini-only" || isOpenRouter) && (
         <p className="hint">
-          Every turn uses {p.backend === "gemini-only" ? "Gemini" : "Groq"} with
-          no fallback, which keeps response timing and style consistent.
+          Only {p.backend === "gemini-only" ? "Gemini" : "OpenRouter"} settings
+          are shown below. Models are fetched live from the provider.
+        </p>
+      )}
+      {p.backend === "offline" && (
+        <p className="hint">
+          Offline mode uses built-in local companion utilities with no external
+          AI calls. Switch to Ollama, Gemini, or OpenRouter for full
+          conversations.
         </p>
       )}
       {p.backend === "hermes" && (
@@ -74,8 +83,11 @@ export function BackendSettings() {
           <p role="status">{status}</p>
         </>
       )}
-      <LocalModels />
-      <GeminiSettings />
+      {p.backend === "ollama" && <LocalModels />}
+      {(p.backend === "gemini-only" || p.backend === "auto") && (
+        <GeminiSettings />
+      )}
+      {(isOpenRouter || p.backend === "auto") && <OpenRouterSettings />}
       <label className="setting">
         Remember conversations on this device
         <input

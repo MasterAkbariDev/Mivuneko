@@ -281,11 +281,27 @@ export function useVoice(
     );
     if (!pack || !parts.length || ticket !== generation.current) return false;
     const delivery = deliveryFor(emotion, pack);
+    const prosody = await invoke<{
+      speedFactor?: number;
+      gainFactor?: number;
+    }>("companion_prosody", { mood: emotion }).catch(() => null);
+    const emotionalSpeed = Math.max(
+      0.78,
+      Math.min(
+        1.35,
+        delivery.speed *
+          (prosody?.speedFactor ? (prosody.speedFactor + 1) / 2 : 1),
+      ),
+    );
+    const emotionalGain = Math.max(
+      0.5,
+      Math.min(1.4, delivery.gain * (prosody?.gainFactor ?? 1)),
+    );
     const audio = context.current!;
     await audio.resume();
     const analyser = audio.createAnalyser(),
       out = audio.createGain();
-    out.gain.value = volume * delivery.gain;
+    out.gain.value = volume * emotionalGain;
     analyser.connect(out);
     out.connect(audio.destination);
     const make = (phrase: string) => {
@@ -301,7 +317,7 @@ export function useVoice(
           text: phrase,
           character,
           mood: emotion,
-          speed: delivery.speed,
+          speed: emotionalSpeed,
           ...(expressive
             ? {
                 speaker: identity.speaker,
@@ -383,6 +399,31 @@ export function useVoice(
             : make(parts[i + 1].text);
         const node = audio.createBufferSource();
         node.buffer = buffer;
+        // Subtle pitch/timbre shift from real-time emotion so local speech sounds alive, not flat.
+        const pitchDetune: Record<string, number> = {
+          happy: 45,
+          excited: 75,
+          celebrating: 85,
+          surprised: 90,
+          curious: 40,
+          wink: 35,
+          joking: 50,
+          teasing: 45,
+          love: 15,
+          shy: 25,
+          embarrassed: 35,
+          sad: -65,
+          crying: -95,
+          concerned: -40,
+          sleeping: -55,
+          bored: -50,
+          angry: -25,
+          determined: 15,
+          proud: 30,
+          relieved: -15,
+          nervous: 55,
+        };
+        node.detune.value = pitchDetune[emotion] ?? 0;
         node.connect(analyser);
         const at = Math.max(audio.currentTime + 0.03, nextAt);
         // Track completion as soon as a phrase is scheduled, including phrases
@@ -475,6 +516,31 @@ export function useVoice(
           samples[i] = view.getInt16(i * 2, true) / 32768;
         const node = audio.createBufferSource();
         node.buffer = buffer;
+        // Subtle pitch/timbre shift from real-time emotion so local speech sounds alive, not flat.
+        const pitchDetune: Record<string, number> = {
+          happy: 45,
+          excited: 75,
+          celebrating: 85,
+          surprised: 90,
+          curious: 40,
+          wink: 35,
+          joking: 50,
+          teasing: 45,
+          love: 15,
+          shy: 25,
+          embarrassed: 35,
+          sad: -65,
+          crying: -95,
+          concerned: -40,
+          sleeping: -55,
+          bored: -50,
+          angry: -25,
+          determined: 15,
+          proud: 30,
+          relieved: -15,
+          nervous: 55,
+        };
+        node.detune.value = pitchDetune[emotion] ?? 0;
         node.connect(analyser);
         lastEnded = new Promise<void>((done) => {
           node.onended = () => {
@@ -761,6 +827,22 @@ export function useVoice(
         session.out.gain.value = volume * result.gain;
         const node = audio.createBufferSource();
         node.buffer = result.buffer;
+        const streamDetune: Record<string, number> = {
+          happy: 45,
+          excited: 75,
+          celebrating: 85,
+          surprised: 90,
+          curious: 40,
+          sad: -65,
+          crying: -95,
+          angry: -25,
+          shy: 25,
+          love: 15,
+          sleeping: -55,
+          bored: -50,
+          nervous: 55,
+        };
+        node.detune.value = streamDetune[emotion] ?? 0;
         node.connect(session.analyser);
         const at = Math.max(audio.currentTime + 0.025, session.nextAt);
         session.lastEnded = new Promise<void>((done) => {

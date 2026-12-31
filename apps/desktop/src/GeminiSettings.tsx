@@ -1,7 +1,18 @@
 import { Icon } from "./Icon";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { isNative } from "./broker";
+import { setActiveModelCaps } from "./modelCapabilities";
 import { updatePreferences } from "./preferences";
+interface GeminiModelInfo {
+  id: string;
+  displayName: string;
+  contextLength: number;
+  vision: boolean;
+  files: boolean;
+  tools: boolean;
+  thinking: boolean;
+  tts: boolean;
+}
 interface Status {
   configured: boolean;
   keyCount: number;
@@ -38,6 +49,32 @@ export function GeminiSettings() {
     () => snapshot,
   );
   const [status, setStatus] = useState<Status | null>(null);
+  const [liveModels, setLiveModels] = useState<GeminiModelInfo[]>([]);
+  const [fetchingModels, setFetchingModels] = useState(false);
+  async function fetchLiveModels() {
+    if (!isNative || !credentials.length) return;
+    setFetchingModels(true);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const items = await invoke<GeminiModelInfo[]>("list_gemini_models", {
+        config: config(),
+      });
+      setLiveModels(Array.isArray(items) ? items : []);
+      const firstChat = items.find((m) => !m.tts);
+      const firstTts = items.find((m) => m.tts);
+      if (firstChat && !items.some((m) => m.id === draft.chatModel)) {
+        patch({ chatModel: firstChat.id });
+      }
+      if (firstTts && !items.some((m) => m.id === draft.speechModel)) {
+        patch({ speechModel: firstTts.id });
+      }
+      patch({ message: `Discovered ${items.length} live Gemini models.` });
+    } catch (e) {
+      patch({ message: String(e) });
+    } finally {
+      setFetchingModels(false);
+    }
+  }
   const busy = draft.busy;
   const setBusy = (busy: string) => patch({ busy });
   function patch(change: Partial<typeof session>) {
@@ -181,6 +218,18 @@ export function GeminiSettings() {
           disabled={
             !isNative ||
             !!busy ||
+            fetchingModels ||
+            !credentials.length ||
+            credentials.length > 16
+          }
+          onClick={() => void fetchLiveModels()}
+        >
+          {fetchingModels ? "Fetching…" : "Fetch live models"}
+        </button>
+        <button
+          disabled={
+            !isNative ||
+            !!busy ||
             !credentials.length ||
             credentials.length > 16
           }
@@ -272,6 +321,55 @@ export function GeminiSettings() {
         <p className="connection-result" role="status">
           {draft.proxyResult}
         </p>
+      )}
+      {liveModels.length > 0 && (
+        <div className="model-card-grid" role="list" aria-label="Gemini models">
+          {liveModels.slice(0, 36).map((m) => {
+            const selected = m.tts
+              ? draft.speechModel === m.id
+              : draft.chatModel === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                className={`model-card ${selected ? "is-selected" : ""}`}
+                aria-pressed={selected}
+                onClick={() => {
+                  if (m.tts) {
+                    patch({ speechModel: m.id, results: [], message: "" });
+                  } else {
+                    patch({ chatModel: m.id, results: [], message: "" });
+                    setActiveModelCaps({
+                      vision: m.vision,
+                      files: m.files,
+                      tools: m.tools,
+                      thinking: m.thinking,
+                      contextLength: m.contextLength,
+                      label: m.displayName,
+                    });
+                  }
+                }}
+              >
+                <span className="model-card-title">{m.displayName}</span>
+                <span className="model-card-meta">
+                  {m.id}
+                  {m.contextLength
+                    ? ` · ${Math.round(m.contextLength / 1000)}k ctx`
+                    : ""}
+                </span>
+                <span className="cap-badges">
+                  {m.tts && <span className="cap-badge free">TTS</span>}
+                  {m.vision && <span className="cap-badge vision">Vision</span>}
+                  {m.files && <span className="cap-badge files">Files</span>}
+                  {m.tools && <span className="cap-badge tools">Tools</span>}
+                  {m.thinking && (
+                    <span className="cap-badge think">Thinking</span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       )}
       <details className="advanced-settings">
         <summary>Advanced provider options</summary>

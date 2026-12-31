@@ -89,8 +89,15 @@ export interface Preferences {
   micIndicator: boolean;
   petAlwaysOnTop: boolean;
   backend:
-    "offline" | "hermes" | "auto" | "gemini-only" | "groq-only" | "ollama";
+    | "offline"
+    | "hermes"
+    | "auto"
+    | "gemini-only"
+    | "groq-only"
+    | "openrouter-only"
+    | "ollama";
   ollamaModel: string;
+  openrouterModel: string;
   qwenSpeaker: string;
   qwenInstruction: string;
   characterVoices: Record<
@@ -169,6 +176,7 @@ export const defaults: Preferences = {
   backend: "offline",
   voiceProvider: "local",
   ollamaModel: "qwen3.5:9b",
+  openrouterModel: "",
   qwenSpeaker: "Vivian",
   characterVoices: {},
   qwenInstruction:
@@ -311,17 +319,22 @@ export function parsePreferences(raw: unknown): Preferences {
         ? Math.max(0.25, p.petScale)
         : 1,
     petAlwaysOnTop: p.petAlwaysOnTop !== false,
-    // Legacy "gemini"/"groq" values migrate to auto; the "-only" values pin one provider.
+    // Legacy "gemini"/"groq" values migrate cleanly; "-only" values pin one provider.
     backend:
       p.backend === "ollama" ||
       p.backend === "gemini-only" ||
+      p.backend === "openrouter-only" ||
       p.backend === "groq-only"
         ? p.backend
-        : ["gemini", "groq", "auto"].includes(p.backend as string)
+        : ["gemini", "groq", "openrouter", "auto"].includes(p.backend as string)
           ? "auto"
           : p.backend === "hermes"
             ? "hermes"
             : "offline",
+    openrouterModel:
+      typeof p.openrouterModel === "string" && p.openrouterModel.length <= 160
+        ? p.openrouterModel.trim()
+        : "",
     voiceProvider:
       p.voiceProvider === "qwen" ||
       p.voiceProvider === "gemini" ||

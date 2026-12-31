@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { isNative } from "./broker";
 import { updatePreferences, usePreferences } from "./preferences";
 import { useVoice } from "./useVoice";
+import { useOpenMic } from "./useOpenMic";
 import { MicrophoneSettings } from "./MicrophoneSettings";
 import { useSpeechDownload, startSpeechDownload } from "./speechDownloads";
 
@@ -43,6 +44,9 @@ export function SpeechSettings() {
       .catch(() => setEngines([]));
   }, []);
   const [results, setResults] = useState<TestResult[]>([]);
+  const [liveTest, setLiveTest] = useState(false);
+  const [liveText, setLiveText] = useState("");
+  const liveStartedAt = useRef(0);
   const [error, setError] = useState("");
   const stopped = useRef({ at: 0, engine: "" });
   const test = useVoice(
@@ -59,6 +63,36 @@ export function SpeechSettings() {
       ),
     () => {},
     setError,
+  );
+  const liveMic = useOpenMic(
+    liveTest && isNative,
+    false,
+    false,
+    false,
+    (partial) => setLiveText(partial),
+    (final) => {
+      const elapsed = Math.round(performance.now() - liveStartedAt.current);
+      setLiveText("");
+      if (final.trim()) {
+        setResults((r) =>
+          [
+            {
+              engine: label(selected),
+              text: final.trim(),
+              ms: Math.max(0, elapsed),
+            },
+            ...r,
+          ].slice(0, 8),
+        );
+      }
+      liveStartedAt.current = performance.now();
+    },
+    (msg) => {
+      setError(msg);
+      setLiveTest(false);
+    },
+    () => {},
+    (draft) => setLiveText(draft),
   );
   async function install(engine: string) {
     setError("");
@@ -137,13 +171,9 @@ export function SpeechSettings() {
             </span>
           </label>
           {engines.map((e) => (
-            <div
+            <label
               key={e.id}
               className={`engine ${selected === e.id ? "on" : ""} ${e.installed ? "" : "missing"}`}
-              onClick={(event) => {
-                if (e.installed && !(event.target as Element).closest("button"))
-                  updatePreferences({ sttEngine: e.id });
-              }}
             >
               <input
                 aria-label={e.label}
@@ -159,6 +189,9 @@ export function SpeechSettings() {
                   <em className={e.installed ? "ok" : "no"}>
                     {e.installed ? "installed" : "not installed"}
                   </em>
+                  {selected === e.id && (
+                    <em className="selected-pill">✓ Selected</em>
+                  )}
                 </b>
                 <small className="tags">
                   <span>{e.family}</span>
@@ -176,50 +209,68 @@ export function SpeechSettings() {
                   type="button"
                   className="engine-download"
                   disabled={!!installing}
-                  onClick={() => void install(e.id)}
+                  onClick={(ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    void install(e.id);
+                  }}
                 >
                   {installing === e.id
                     ? "Downloading…"
                     : `Download · ${e.sizeMb} MB`}
                 </button>
               )}
-            </div>
+            </label>
           ))}
         </div>
         <div className="speech-test">
           <h4>Try the selected engine</h4>
           <p className="hint">
-            Selected: <b>{label(selected)}</b>. Click Start, say a phrase, click
-            Stop. The time runs from Stop until the text appears; the first run
-            after a switch includes loading the model.
+            Selected: <b>{label(selected)}</b>. Start the live mic test and your
+            words will appear in real time as you speak.
           </p>
           <div className="test-actions">
             <button
               type="button"
-              disabled={test.recording}
+              className={liveTest ? "" : "primary"}
+              disabled={liveTest || test.recording}
               onClick={() => {
                 setError("");
+                setLiveText("");
+                liveStartedAt.current = performance.now();
                 stopped.current.engine = label(selected);
-                void test.record();
+                setLiveTest(true);
               }}
             >
-              Start test
+              Start live test
             </button>
             <button
               type="button"
-              disabled={!test.recording}
+              disabled={!liveTest}
               onClick={() => {
-                stopped.current = {
-                  at: performance.now(),
-                  engine: label(selected),
-                };
-                test.finishRecording();
+                liveMic.finish();
+                setLiveTest(false);
               }}
             >
-              Stop & transcribe
+              Stop test
             </button>
-            {test.recording && <span className="rec">● recording</span>}
+            {liveTest && (
+              <span className="rec">
+                ●{" "}
+                {liveMic.phase === "hearing"
+                  ? "hearing you…"
+                  : liveMic.phase === "transcribing"
+                    ? "transcribing…"
+                    : "listening live"}
+              </span>
+            )}
           </div>
+          {(liveTest || liveText) && (
+            <div className="live-transcript-box" aria-live="polite">
+              <small>Live transcript</small>
+              <p>{liveText || "Speak now — text will appear here live…"}</p>
+            </div>
+          )}
           {error && (
             <p className="error" role="alert">
               {error}

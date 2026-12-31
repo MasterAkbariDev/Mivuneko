@@ -28,25 +28,31 @@ export function animateVrm(
   const swayAmp = state.gesture?.sway ?? 0.014;
   const sway = Math.sin(t * 0.65) * swayAmp;
   const pose: Record<string, [number, number, number]> = {
-    hips: [0, 0, 0],
-    leftUpperArm: [0, 0, -1.42],
-    rightUpperArm: [0, 0, 1.42],
-    leftLowerArm: [0, 0, 0],
-    rightLowerArm: [0, 0, 0],
-    leftHand: [0, 0, 0],
-    rightHand: [0, 0, 0],
-    chest: [breath * 0.012, sway * 0.5, sway],
-    spine: [0, 0, sway * 0.4],
-    neck: [breath * 0.008, Math.sin(t * 0.45) * 0.025, 0],
-    head: [
-      Math.sin(t * 0.9) * 0.015,
-      Math.sin(t * 0.6) * 0.045,
-      Math.sin(t * 0.8) * 0.025,
+    hips: [0, Math.sin(t * 0.42) * 0.025, Math.sin(t * 0.42) * 0.018],
+    leftShoulder: [0, 0, -0.04 + breath * 0.012],
+    rightShoulder: [0, 0, 0.04 - breath * 0.012],
+    leftUpperArm: [0.09, -0.14, -1.24 + Math.sin(t * 0.55) * 0.025],
+    rightUpperArm: [0.09, 0.14, 1.24 - Math.sin(t * 0.55 + 0.6) * 0.025],
+    leftLowerArm: [0.05, -0.34, 0.08 + breath * 0.018],
+    rightLowerArm: [0.05, 0.34, -0.08 - breath * 0.018],
+    leftHand: [0.04, 0.06, -0.06 + Math.sin(t * 0.9) * 0.03],
+    rightHand: [0.04, -0.06, 0.06 - Math.sin(t * 0.9 + 0.7) * 0.03],
+    chest: [breath * 0.014, sway * 0.5, sway],
+    spine: [0.015, -sway * 0.25, sway * 0.4],
+    neck: [
+      breath * 0.008,
+      Math.sin(t * 0.45) * 0.03,
+      Math.sin(t * 0.31) * 0.018,
     ],
-    leftUpperLeg: [0, 0, 0],
-    rightUpperLeg: [0, 0, 0],
-    leftLowerLeg: [0, 0, 0],
-    rightLowerLeg: [0, 0, 0],
+    head: [
+      Math.sin(t * 0.9) * 0.018,
+      Math.sin(t * 0.53) * 0.055 + Math.sin(t * 1.13) * 0.015,
+      Math.sin(t * 0.71) * 0.032,
+    ],
+    leftUpperLeg: [0.02, 0.03, -0.02],
+    rightUpperLeg: [-0.02, -0.03, 0.02],
+    leftLowerLeg: [0.03, 0, 0],
+    rightLowerLeg: [0.05, 0, 0],
     leftFoot: [0, 0, 0],
     rightFoot: [0, 0, 0],
   };
@@ -327,14 +333,24 @@ export function animateVrm(
       ) || ["surprised", "excited"].includes(mood);
     const fist = ["angry", "determined"].includes(mood) || state.body === "run";
     for (const finger of ["Index", "Middle", "Ring", "Little"]) {
+      const relaxedBase =
+        finger === "Index"
+          ? 0.36
+          : finger === "Middle"
+            ? 0.48
+            : finger === "Ring"
+              ? 0.58
+              : 0.68;
+      const microFlex =
+        Math.sin(t * 0.85 + (side === "left" ? 0 : 0.7)) * 0.035;
       const curl =
         pointing && finger === "Index"
           ? 0.02
           : pointing || fist
             ? 1.05
             : open
-              ? 0.06
-              : 0.25 + (finger === "Little" ? 0.1 : 0);
+              ? 0.14
+              : relaxedBase + microFlex;
       for (const [joint, factor] of [
         ["Proximal", 1],
         ["Intermediate", 0.8],

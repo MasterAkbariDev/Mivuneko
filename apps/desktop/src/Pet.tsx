@@ -93,8 +93,9 @@ export function Pet() {
       updatePreferences(wakeCompanion(prefs));
   }, [prefs.petMode, prefs.petExpression, prefs.customPackPose]);
   useEffect(() => {
-    let next = Date.now() + 18000;
-    let resting = true;
+    let disposed = false;
+    let nextAt = Date.now() + 10000 + Math.random() * 8000;
+    let deciding = false;
     const timer = setInterval(() => {
       const engaged =
         hover ||
@@ -106,29 +107,80 @@ export function Pet() {
         );
       if (engaged || prefs.petMode !== "auto") {
         setAutomaticBody("idle");
-        next = Date.now() + 18000;
-        resting = true;
+        nextAt = Date.now() + 10000 + Math.random() * 6000;
         return;
       }
-      if (Date.now() < next) return;
-      if (resting) {
-        updatePreferences(wakeCompanion(prefs));
-        setAutomaticBody("walk");
-        next = Date.now() + 5000 + Math.random() * 5000;
+      if (Date.now() < nextAt || deciding) return;
+      if (isNative) {
+        deciding = true;
+        void import("@tauri-apps/api/core")
+          .then(({ invoke }) =>
+            invoke<{
+              body: string;
+              destination?: string | null;
+              gesture?: {
+                duration: number;
+                intensity: number;
+                breathing: number;
+                sway: number;
+                gaze: string;
+                bones: Record<string, [number, number, number]>;
+                face: Record<string, number>;
+              } | null;
+              nextAfterMs: number;
+            }>("companion_decide", { mood: session.mood }),
+          )
+          .then((decision) => {
+            if (disposed || !decision) return;
+            nextAt = Date.now() + Math.max(7000, decision.nextAfterMs || 12000);
+            if (decision.destination) {
+              updatePreferences(wakeCompanion(prefs));
+              directCompanion(
+                decision.destination as Parameters<typeof directCompanion>[0],
+              );
+              setAutomaticBody("walk");
+            } else {
+              setAutomaticBody(decision.body === "sit" ? "sit" : "idle");
+            }
+            if (decision.gesture && prefs.petExpression === "auto") {
+              updatePreferences({
+                petGesture: {
+                  arms: "rest",
+                  head: "neutral",
+                  tempo: 1,
+                  started: Date.now(),
+                  duration: decision.gesture.duration,
+                  intensity: decision.gesture.intensity,
+                  breathing: decision.gesture.breathing,
+                  sway: decision.gesture.sway,
+                  gaze: decision.gesture.gaze as
+                    "camera" | "left" | "right" | "up" | "down" | "away",
+                  bones: decision.gesture.bones,
+                  face: decision.gesture.face,
+                },
+              });
+            }
+          })
+          .catch(() => {
+            nextAt = Date.now() + 14000;
+          })
+          .finally(() => {
+            deciding = false;
+          });
       } else {
-        if (isNative) {
-          directCompanion("seat");
-          setAutomaticBody("walk");
-        } else setAutomaticBody("sit");
-        next = Date.now() + 35000 + Math.random() * 30000;
+        setAutomaticBody(Math.random() > 0.72 ? "sit" : "walk");
+        nextAt = Date.now() + 14000 + Math.random() * 14000;
       }
-      resting = !resting;
-    }, 500);
-    return () => clearInterval(timer);
+    }, 800);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
   }, [
     prefs.petMode,
     prefs.petEdit,
     prefs.focus,
+    prefs.petExpression,
     session.mood,
     hover,
     dragging,
@@ -465,10 +517,9 @@ export function Pet() {
       }
     },
     onRest: () => {
-      if (isNative) {
-        directCompanion("seat");
-        setAutomaticBody("walk");
-      } else setAutomaticBody("sit");
+      // Do not robotically force her back to the same seat when roaming pauses;
+      // let the Rust companion engine decide her next organic action.
+      setAutomaticBody("idle");
     },
     onSupportLost: () => {
       setError("");

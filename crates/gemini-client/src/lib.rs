@@ -1,6 +1,7 @@
 //! Native-only Gemini transport. Secrets never appear in status/errors or URLs.
 use base64::{engine::general_purpose::STANDARD, Engine};
 pub mod groq;
+pub mod openrouter;
 mod speech;
 mod sse;
 use serde::{Deserialize, Serialize};
@@ -145,6 +146,71 @@ pub struct ConnectionTest {
     pub index: usize,
     pub ok: bool,
     pub message: String,
+}
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiModelInfo {
+    pub id: String,
+    pub display_name: String,
+    pub context_length: u64,
+    pub vision: bool,
+    pub files: bool,
+    pub tools: bool,
+    pub thinking: bool,
+    pub tts: bool,
+}
+pub async fn list_models(config: Config) -> Result<Vec<GeminiModelInfo>, String> {
+    let client = config.client()?;
+    let url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200";
+    let response = client
+        .get(url)
+        .header("x-goog-api-key", &config.keys[0].key)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|_| "Failed to fetch Gemini models. Check key and proxy.")?;
+    if !response.status().is_success() {
+        return Err(format!("Gemini returned HTTP {}", response.status()));
+    }
+    let body: Value = response
+        .json()
+        .await
+        .map_err(|_| "Invalid Gemini model list")?;
+    let mut models = Vec::new();
+    for item in body["models"].as_array().into_iter().flatten() {
+        let raw_name = item["name"].as_str().unwrap_or("");
+        let id = raw_name.strip_prefix("models/").unwrap_or(raw_name);
+        if id.is_empty()
+            || id.contains("embedding")
+            || id.contains("imagen")
+            || id.contains("aqa")
+            || id.contains("veo")
+        {
+            continue;
+        }
+        let methods = item["supportedGenerationMethods"].as_array();
+        if !methods.is_some_and(|m| m.iter().any(|v| v == "generateContent")) {
+            continue;
+        }
+        let lower = id.to_lowercase();
+        let tts = lower.contains("tts");
+        let thinking = item["thinking"].as_bool().unwrap_or(false)
+            || lower.contains("thinking")
+            || lower.contains("2.5")
+            || lower.contains("3.");
+        models.push(GeminiModelInfo {
+            id: id.to_owned(),
+            display_name: item["displayName"].as_str().unwrap_or(id).to_owned(),
+            context_length: item["inputTokenLimit"].as_u64().unwrap_or(0),
+            vision: !tts,
+            files: !tts,
+            tools: !tts,
+            thinking: !tts && thinking,
+            tts,
+        });
+    }
+    models.sort_by(|a, b| b.id.cmp(&a.id));
+    Ok(models)
 }
 pub async fn test_connection(
     config: Config,

@@ -1,6 +1,87 @@
 use gemini_client::{Config, Message, Service, Status};
 use tauri::State;
 #[tauri::command]
+pub async fn list_gemini_models(
+    window: tauri::Window,
+    config: Config,
+) -> Result<Vec<gemini_client::GeminiModelInfo>, String> {
+    if window.label() != "main" {
+        return Err("Fetch models in Settings".into());
+    }
+    gemini_client::list_models(config).await
+}
+#[tauri::command]
+pub fn configure_openrouter(
+    window: tauri::Window,
+    config: gemini_client::openrouter::OpenRouterConfig,
+    state: State<'_, gemini_client::openrouter::OpenRouterService>,
+) -> Result<gemini_client::openrouter::OpenRouterStatus, String> {
+    if window.label() != "main" {
+        return Err("Configure credentials in Settings".into());
+    }
+    state.configure(config)
+}
+#[tauri::command]
+pub fn openrouter_status(
+    state: State<'_, gemini_client::openrouter::OpenRouterService>,
+) -> gemini_client::openrouter::OpenRouterStatus {
+    state.status()
+}
+#[tauri::command]
+pub fn clear_openrouter(
+    window: tauri::Window,
+    state: State<'_, gemini_client::openrouter::OpenRouterService>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Clear credentials in Settings".into());
+    }
+    state.clear();
+    Ok(())
+}
+#[tauri::command]
+pub async fn openrouter_models(
+    window: tauri::Window,
+    proxy: Option<String>,
+    key: Option<String>,
+    state: State<'_, gemini_client::openrouter::OpenRouterService>,
+) -> Result<Vec<gemini_client::openrouter::OpenRouterModel>, String> {
+    if window.label() != "main" {
+        return Err("Fetch models in Settings".into());
+    }
+    let (saved_proxy, saved_key) = state.proxy_and_key();
+    let use_proxy = proxy
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or(saved_proxy);
+    let use_key = key.filter(|k| !k.trim().is_empty()).or(saved_key);
+    gemini_client::openrouter::fetch_models(&use_proxy, use_key.as_deref()).await
+}
+#[tauri::command]
+pub fn cancel_openrouter(
+    request_id: String,
+    state: State<'_, gemini_client::openrouter::OpenRouterService>,
+) {
+    state.cancel(&request_id);
+}
+#[tauri::command]
+pub async fn openrouter_chat(
+    window: tauri::Window,
+    request_id: String,
+    model: Option<String>,
+    messages: Vec<Message>,
+    mode: String,
+    state: State<'_, gemini_client::openrouter::OpenRouterService>,
+) -> Result<String, String> {
+    state
+        .chat(
+            request_id.clone(),
+            model,
+            messages,
+            mode,
+            progress(window, request_id),
+        )
+        .await
+}
+#[tauri::command]
 pub async fn test_gemini_connection(
     window: tauri::Window,
     config: Config,

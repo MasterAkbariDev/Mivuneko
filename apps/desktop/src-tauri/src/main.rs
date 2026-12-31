@@ -242,6 +242,26 @@ fn set_launch_policy(
     Ok(())
 }
 #[tauri::command]
+fn companion_decide(
+    mood: String,
+    engine: tauri::State<'_, Mutex<desktop_core::companion_engine::CompanionEngine>>,
+) -> Result<desktop_core::companion_engine::CompanionDecision, String> {
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(42);
+    let mut eng = engine.lock().map_err(|_| "Companion engine unavailable")?;
+    Ok(eng.decide(&mood, seed))
+}
+#[tauri::command]
+fn companion_prosody(
+    mood: String,
+    engine: tauri::State<'_, Mutex<desktop_core::companion_engine::CompanionEngine>>,
+) -> Result<desktop_core::companion_engine::VoiceProsody, String> {
+    let eng = engine.lock().map_err(|_| "Companion engine unavailable")?;
+    Ok(eng.prosody_for(&mood))
+}
+#[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     app.exit(0)
 }
@@ -1201,6 +1221,10 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(gemini)
         .manage(gemini_client::groq::GroqService::default())
+        .manage(gemini_client::openrouter::OpenRouterService::default())
+        .manage(Mutex::new(
+            desktop_core::companion_engine::CompanionEngine::default(),
+        ))
         .manage(local_ai::LocalAi::default())
         .manage(computer::Computer::default())
         .manage(Arc::new(local_runtime::Runtime::default()))
@@ -1230,6 +1254,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             tray_action,
             local_ai::ollama_models,
+            local_ai::ollama_model_details,
+            companion_decide,
+            companion_prosody,
             computer::computer_resolve_page,
             computer::computer_select_target,
             computer::computer_open_browser,
@@ -1259,6 +1286,13 @@ fn main() {
             gemini::cancel_gemini,
             gemini::gemini_chat,
             gemini::gemini_chat_stream,
+            gemini::list_gemini_models,
+            gemini::configure_openrouter,
+            gemini::openrouter_status,
+            gemini::clear_openrouter,
+            gemini::openrouter_models,
+            gemini::openrouter_chat,
+            gemini::cancel_openrouter,
             gemini::groq_chat,
             gemini::groq_status,
             gemini::cancel_groq,

@@ -66,6 +66,7 @@ import {
 import { publishPet } from "./session";
 import { CharacterStudio } from "./CharacterStudio";
 import { usePreferences, updatePreferences } from "./preferences";
+import { useActiveModelCaps } from "./modelCapabilities";
 import { broker, getLaunchPolicy, isNative, setLaunchPolicy } from "./broker";
 import { voiceDecision } from "../../../packages/shared-schemas/voice-decision.ts";
 
@@ -118,6 +119,7 @@ export function App() {
     return () => window.removeEventListener("mivuneko-open-computer", show);
   }, []);
   const preferences = usePreferences();
+  const modelCaps = useActiveModelCaps();
   const name = companionName(preferences);
   const chainActive = useRef(false);
   const movementReply = useRef<{ at: number; text: string } | null>(null);
@@ -458,7 +460,22 @@ export function App() {
     activeUserText.current = priorSteer
       ? `${priorSteer} (updated: ${text})`
       : text;
-    const userMessageIndex = messages.length;
+    const isPureQuestion = (value: string) => {
+      const q = value.trim().toLowerCase();
+      const actionVerb =
+        /\b(open|launch|create|write|edit|delete|move|rename|run|build|test|install|click|type|scroll|close|minimize|maximize|search for|browse|find me a page|go to|navigate|highlight|guide me|show me where)\b/.test(
+          q,
+        );
+      if (actionVerb) return false;
+      return (
+        q.endsWith("?") ||
+        /^(what|how|why|who|when|where|which|explain|tell me about|describe|define|summarize|compare|difference between)\b/.test(
+          q,
+        )
+      );
+    };
+    const userMessageIndex = messageCount.current;
+    messageCount.current = userMessageIndex + 1;
     updatePreferences(wakeCompanion(preferences));
     setInput("");
     setStreaming("");
@@ -655,7 +672,8 @@ export function App() {
       if (
         (reply.computerTask ||
           (reply.appQuery && preferences.backend !== "offline")) &&
-        (mode === "Assist" || mode === "Autonomous")
+        (mode === "Assist" || mode === "Autonomous") &&
+        !isPureQuestion(text)
       ) {
         if (streamedAnyAudio) void voice.stop();
         setStreaming("");
@@ -666,41 +684,50 @@ export function App() {
       setStreaming("");
       if (!reply.appQuery && reply.text.trim()) add(reply.text, false);
       if (reply.companionActions?.length && !fileTask(text)) {
-        if (!isNative)
-          throw Error("Desktop actions require the installed app.");
-        setMood(reply.mood ?? "happy");
-        if (preferences.voice !== "off") {
-          if (streamedAnyAudio) {
-            const { sentences } = takeCompletedSentences(
-              reply.text,
-              spokenCursor,
-              true,
-            );
-            for (const s of sentences)
-              voice.queueSentence(
-                speakable({ text: s }, false),
+        if (!isNative) {
+          log("Companion desktop motion requires the native app.");
+        } else {
+          setMood(reply.mood ?? "happy");
+          if (preferences.voice !== "off") {
+            if (streamedAnyAudio) {
+              const { sentences } = takeCompletedSentences(
+                reply.text,
+                spokenCursor,
+                true,
+              );
+              for (const s of sentences)
+                voice.queueSentence(
+                  speakable({ text: s }, false),
+                  preferences.volume,
+                  reply.mood,
+                );
+              void voice.finishStream(
+                speakable(reply, false),
+                reply.mood ?? "happy",
+              );
+            } else {
+              void voice.speak(
+                speakable(reply, false),
                 preferences.volume,
                 reply.mood,
               );
-            void voice.finishStream(
-              speakable(reply, false),
-              reply.mood ?? "happy",
-            );
-          } else {
-            void voice.speak(
-              speakable(reply, false),
-              preferences.volume,
-              reply.mood,
-            );
+            }
           }
+          chainActive.current = true;
+          try {
+            await performCompanionActions(reply.companionActions, c.signal);
+          } catch (motionError) {
+            if (!(
+              motionError instanceof DOMException &&
+              motionError.name === "AbortError"
+            )) {
+              log(`Companion action skipped: ${String(motionError)}`);
+            }
+          } finally {
+            chainActive.current = false;
+          }
+          return;
         }
-        chainActive.current = true;
-        try {
-          await performCompanionActions(reply.companionActions, c.signal);
-        } finally {
-          chainActive.current = false;
-        }
-        return;
       }
       const hasCode = /```|~~~/.test(reply.text);
       let codeShown = hasCode;
@@ -1277,11 +1304,12 @@ export function App() {
           <span className="status">
             <span className="dot" />{" "}
             {preferences.backend === "auto"
-              ? "Gemini + Groq"
+              ? "Gemini + OpenRouter"
               : preferences.backend === "gemini-only"
                 ? "Gemini"
-                : preferences.backend === "groq-only"
-                  ? "Groq"
+                : preferences.backend === "openrouter-only" ||
+                    preferences.backend === "groq-only"
+                  ? "OpenRouter"
                   : preferences.backend === "ollama"
                     ? "Local model"
                     : preferences.backend === "hermes"
@@ -1472,7 +1500,10 @@ export function App() {
                   </div>
                 )}
                 {taskRuns
-                  .filter((run) => run.anchor >= messages.length)
+                  .filter(
+                    (run) =>
+                      run.anchor >= messages.length && messages.length === 0,
+                  )
                   .map(renderTask)}
                 {liveTranscript && !busy ? (
                   <div className="message user" aria-live="polite">
@@ -1527,17 +1558,21 @@ export function App() {
                 </div>
               )}
               <div className="composer-row">
-                {" "}
-                <button
-                  type="button"
-                  className="composer-add"
-                  aria-label="Apps"
-                  title="Open an app"
-                  disabled={busy || !!pending || voice.recording}
-                  onClick={() => setShowApps(true)}
-                >
-                  <Icon name="plus" />
-                </button>{" "}
+                {(preferences.backend === "offline" ||
+                  modelCaps.vision ||
+                  modelCaps.files ||
+                  modelCaps.tools) && (
+                  <button
+                    type="button"
+                    className="composer-add"
+                    aria-label="Apps"
+                    title="Open an app"
+                    disabled={busy || !!pending || voice.recording}
+                    onClick={() => setShowApps(true)}
+                  >
+                    <Icon name="plus" />
+                  </button>
+                )}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();

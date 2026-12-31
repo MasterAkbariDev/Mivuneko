@@ -112,6 +112,53 @@ export function CustomSelect({
     };
   }, [open]);
   useEffect(() => {
+    const label = anchor.current?.closest("label");
+    if (!label) return;
+    // Prevent a wrapping <label> from forwarding clicks to the hidden native <select>
+    // (which opened a second OS dropdown on top of the custom popover).
+    const onLabelClick = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (target && anchor.current?.contains(target)) {
+        if (target === native.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
+      e.preventDefault();
+      if (disabled) return;
+      button.current?.focus();
+      setOpen((prev) => {
+        if (!prev) {
+          const r = anchor.current!.getBoundingClientRect(),
+            height = Math.min(280, options.length * 38 + 12),
+            below = innerHeight - r.bottom - 12;
+          setRect({
+            left: Math.max(8, Math.min(r.left, innerWidth - r.width - 8)),
+            top:
+              below >= Math.min(height, 160)
+                ? r.bottom + 6
+                : Math.max(8, r.top - height - 6),
+            width: r.width,
+            maxHeight: Math.max(
+              100,
+              Math.min(280, below >= 160 ? below : r.top - 14),
+            ),
+          });
+          setIndex(
+            Math.max(
+              0,
+              options.findIndex((o) => o.value === selected),
+            ),
+          );
+        }
+        return !prev;
+      });
+    };
+    label.addEventListener("click", onLabelClick);
+    return () => label.removeEventListener("click", onLabelClick);
+  }, [disabled, options.length, selected]);
+  useEffect(() => {
     menu.current
       ?.querySelector(`[data-index="${index}"]`)
       ?.scrollIntoView({ block: "nearest" });
@@ -126,12 +173,14 @@ export function CustomSelect({
         value={selected}
         disabled={disabled}
         ref={native}
+        onMouseDown={(e) => e.preventDefault()}
         onChange={(e) => {
           setInternal(e.target.value);
           onChange?.(e);
         }}
         className="select-native"
         tabIndex={-1}
+        style={{ pointerEvents: "none" }}
       >
         {children}
       </select>

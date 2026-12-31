@@ -19,6 +19,8 @@
     "allow-character-voice",
     "allow-gemini-speak-stream",
     "allow-get-pet-state",
+    "allow-companion-decide",
+    "allow-companion-prosody",
     "allow-pet-cursor",
     "allow-publish-pet-state",
     "allow-quiet-pet-position",
