@@ -666,8 +666,21 @@ export function App() {
         setMood("idle");
         return;
       }
-      setStreaming("");
-      if (!reply.appQuery && reply.text.trim()) add(reply.text, false);
+      const willSyncVoice =
+        preferences.voice !== "off" &&
+        isNative &&
+        !reply.appQuery &&
+        !reply.companionActions?.length &&
+        !!reply.text.trim() &&
+        !streamedAnyAudio &&
+        preferences.voiceProvider === "neural" &&
+        !/```|~~~/.test(reply.text);
+      if (!willSyncVoice) {
+        setStreaming("");
+        if (!reply.appQuery && reply.text.trim()) add(reply.text, false);
+      } else {
+        setStreaming("");
+      }
       if (reply.companionActions?.length && !fileTask(text)) {
         if (!isNative) {
           log("Companion desktop motion requires the native app.");
@@ -755,101 +768,14 @@ export function App() {
       } else {
         const nextMood = reply.mood ?? "happy";
         setMood(nextMood);
-        // Automatically perform a subtle organic body/head/gaze reaction matching the reply mood
-        // even when a compact local model leaves companionActions empty.
-        if (preferences.petExpression === "auto") {
-          const presets: Record<
-            string,
-            {
-              gaze: "camera" | "left" | "right" | "up" | "down" | "away";
-              head: [number, number, number];
-              chest: [number, number, number];
-              arm?: [number, number, number];
-              face: Record<string, number>;
-              breathing: number;
-            }
-          > = {
-            happy: {
-              gaze: "camera",
-              head: [-0.04, 0.08, -0.09],
-              chest: [-0.04, 0, 0.03],
-              arm: [-0.25, 0.35, 0.9],
-              face: { happy: 0.72 },
-              breathing: 1.15,
-            },
-            excited: {
-              gaze: "camera",
-              head: [-0.08, 0.04, 0.08],
-              chest: [-0.06, 0, 0],
-              arm: [-0.45, 0.5, 0.55],
-              face: { happy: 0.85, surprised: 0.32 },
-              breathing: 1.4,
-            },
-            curious: {
-              gaze: "right",
-              head: [0.05, -0.1, 0.16],
-              chest: [0.02, 0.05, 0],
-              face: { surprised: 0.25, relaxed: 0.25 },
-              breathing: 1.0,
-            },
-            sad: {
-              gaze: "down",
-              head: [0.2, -0.06, 0.08],
-              chest: [0.09, 0, 0],
-              face: { sad: 0.75 },
-              breathing: 0.78,
-            },
-            surprised: {
-              gaze: "camera",
-              head: [-0.1, 0, 0],
-              chest: [-0.05, 0, 0],
-              arm: [-0.2, 0.2, 0.85],
-              face: { surprised: 0.88 },
-              breathing: 1.35,
-            },
-            shy: {
-              gaze: "left",
-              head: [0.16, -0.16, -0.1],
-              chest: [0.04, -0.04, 0],
-              face: { happy: 0.3, relaxed: 0.48 },
-              breathing: 1.1,
-            },
-            angry: {
-              gaze: "camera",
-              head: [0.1, 0, 0],
-              chest: [0.06, 0, 0],
-              face: { angry: 0.78 },
-              breathing: 1.35,
-            },
-            thinking: {
-              gaze: "up",
-              head: [0.04, 0.16, -0.1],
-              chest: [0.02, 0, 0],
-              face: { relaxed: 0.32 },
-              breathing: 0.9,
-            },
-          };
-          const chosen = presets[nextMood] ?? presets.happy;
-          updatePreferences({
-            petGesture: {
-              arms: "rest",
-              head: "neutral",
-              tempo: 1,
-              intensity: 0.82,
-              duration: 4.5,
-              started: Date.now(),
-              breathing: chosen.breathing,
-              sway: 0.02,
-              gaze: chosen.gaze,
-              bones: {
-                head: chosen.head,
-                chest: chosen.chest,
-                ...(chosen.arm ? { rightUpperArm: chosen.arm } : {}),
-              },
-              face: chosen.face,
-            },
-          });
-        }
+        let revealed = !willSyncVoice;
+        const revealReply = () => {
+          if (!revealed && !c.signal.aborted) {
+            revealed = true;
+            setStreaming("");
+            if (reply.text.trim()) add(reply.text, false);
+          }
+        };
         if (preferences.voice !== "off" && isNative) {
           if (streamedAnyAudio && !codeShown) {
             const { sentences } = takeCompletedSentences(
@@ -868,12 +794,40 @@ export function App() {
               reply.mood ?? "happy",
             );
           } else {
-            void voice.speak(
-              speakable(reply, codeShown),
-              preferences.volume,
-              reply.mood,
-            );
+            let resolveReady: (() => void) | undefined;
+            const audioReady = willSyncVoice
+              ? new Promise<void>((resolve) => {
+                  resolveReady = resolve;
+                })
+              : null;
+            let fallbackTimer = 0;
+            const doneReveal = () => {
+              if (fallbackTimer) {
+                window.clearTimeout(fallbackTimer);
+                fallbackTimer = 0;
+              }
+              revealReply();
+              resolveReady?.();
+            };
+            if (willSyncVoice) {
+              fallbackTimer = window.setTimeout(doneReveal, 5000);
+              c.signal.addEventListener("abort", doneReveal, { once: true });
+            }
+            void voice
+              .speak(
+                speakable(reply, codeShown),
+                preferences.volume,
+                reply.mood,
+                doneReveal,
+              )
+              .finally(() => {
+                c.signal.removeEventListener("abort", doneReveal);
+                doneReveal();
+              });
+            if (audioReady) await audioReady;
           }
+        } else {
+          revealReply();
         }
       }
     } catch (e) {

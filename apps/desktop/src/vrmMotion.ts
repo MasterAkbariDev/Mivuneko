@@ -3,9 +3,12 @@ import type { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import type { CharacterState } from "../../../packages/character/controller";
 import { sampleGesturePose } from "../../../packages/shared-schemas/procedural-gesture";
 
-// Authored humanoid gestures, blended rather than snapping between T poses.
+// Layered organic humanoid animation: natural relaxed stance, smooth breathing,
+// emotion-modulated posture/energy, and audio-driven conversational co-speech motion.
 const hipOffsets = new WeakMap<VRM, number>();
 const origins = new WeakMap<VRM, THREE.Vector3>();
+const speechEnergy = new WeakMap<VRM, number>();
+
 export function animateVrm(
   vrm: VRM,
   state: CharacterState,
@@ -16,38 +19,56 @@ export function animateVrm(
 ) {
   const t = reduced ? 0 : time;
   const mood = state.expression;
+  const speaking = state.activity === "speaking" && !reduced && !dragging;
+  const targetEnergy = speaking ? THREE.MathUtils.clamp(state.mouth, 0, 1) : 0;
+  const prevEnergy = speechEnergy.get(vrm) ?? 0;
+  const energyRate = targetEnergy > prevEnergy ? 11 : 4.2;
+  const energy = THREE.MathUtils.lerp(
+    prevEnergy,
+    targetEnergy,
+    1 - Math.exp(-energyRate * delta),
+  );
+  speechEnergy.set(vrm, energy);
+
   const breathRate =
     state.gesture?.breathing ??
     (["excited", "celebrating", "angry", "nervous"].includes(mood)
-      ? 1.45
-      : ["sleeping", "relieved", "bored", "sad"].includes(mood)
+      ? 1.28
+      : ["sleeping", "relieved", "bored", "sad", "crying"].includes(mood)
         ? 0.72
-        : 1);
-  const wave = Math.sin(t * 3),
-    breath = Math.sin(t * 1.8 * breathRate);
-  const swayAmp = state.gesture?.sway ?? 0.014;
-  const sway = Math.sin(t * 0.65) * swayAmp;
+        : speaking
+          ? 1.12
+          : 0.96);
+  const breath = Math.sin(t * 1.6 * breathRate);
+  const breathSub = Math.sin(t * 0.8 * breathRate + 1.1);
+  const swayAmp = state.gesture?.sway ?? 0.018;
+  const sway =
+    Math.sin(t * 0.55) * swayAmp + Math.sin(t * 0.27) * swayAmp * 0.45;
+  const wave = Math.sin(t * 2.6);
+
+  // Relaxed anatomical baseline: arms hang gracefully near sides with soft elbows.
+  // VRM normalized arms: leftUpperArm z < 0 lowers toward hip; rightUpperArm z > 0 lowers toward hip.
   const pose: Record<string, [number, number, number]> = {
-    hips: [0, Math.sin(t * 0.42) * 0.025, Math.sin(t * 0.42) * 0.018],
-    leftShoulder: [0, 0, -0.04 + breath * 0.012],
-    rightShoulder: [0, 0, 0.04 - breath * 0.012],
-    leftUpperArm: [0.09, -0.14, -1.24 + Math.sin(t * 0.55) * 0.025],
-    rightUpperArm: [0.09, 0.14, 1.24 - Math.sin(t * 0.55 + 0.6) * 0.025],
-    leftLowerArm: [0.05, -0.34, 0.08 + breath * 0.018],
-    rightLowerArm: [0.05, 0.34, -0.08 - breath * 0.018],
-    leftHand: [0.04, 0.06, -0.06 + Math.sin(t * 0.9) * 0.03],
-    rightHand: [0.04, -0.06, 0.06 - Math.sin(t * 0.9 + 0.7) * 0.03],
-    chest: [breath * 0.014, sway * 0.5, sway],
-    spine: [0.015, -sway * 0.25, sway * 0.4],
+    hips: [0, Math.sin(t * 0.34) * 0.022, sway * 0.65],
+    leftShoulder: [0, 0, -0.05 + breath * 0.014],
+    rightShoulder: [0, 0, 0.05 - breath * 0.014],
+    leftUpperArm: [0.06, -0.08, -1.28 + Math.sin(t * 0.48) * 0.02],
+    rightUpperArm: [0.06, 0.08, 1.28 - Math.sin(t * 0.48 + 0.8) * 0.02],
+    leftLowerArm: [0.04, -0.26, 0.06 + breath * 0.012],
+    rightLowerArm: [0.04, 0.26, -0.06 - breath * 0.012],
+    leftHand: [0.04, 0.04, -0.05 + Math.sin(t * 0.78) * 0.022],
+    rightHand: [0.04, -0.04, 0.05 - Math.sin(t * 0.78 + 0.9) * 0.022],
+    chest: [breath * 0.018 + breathSub * 0.006, sway * 0.45, sway * 0.6],
+    spine: [0.02, -sway * 0.25, sway * 0.35],
     neck: [
       breath * 0.008,
-      Math.sin(t * 0.45) * 0.03,
-      Math.sin(t * 0.31) * 0.018,
+      Math.sin(t * 0.39) * 0.025,
+      Math.sin(t * 0.29) * 0.018,
     ],
     head: [
-      Math.sin(t * 0.9) * 0.018,
-      Math.sin(t * 0.53) * 0.055 + Math.sin(t * 1.13) * 0.015,
-      Math.sin(t * 0.71) * 0.032,
+      Math.sin(t * 0.68) * 0.016,
+      Math.sin(t * 0.41) * 0.045 + Math.sin(t * 0.93) * 0.012,
+      Math.sin(t * 0.57) * 0.028,
     ],
     leftUpperLeg: [0.02, 0.03, -0.02],
     rightUpperLeg: [-0.02, -0.03, 0.02],
@@ -56,122 +77,126 @@ export function animateVrm(
     leftFoot: [0, 0, 0],
     rightFoot: [0, 0, 0],
   };
+
+  // Subtle posture & energy modulation per emotion (never yanks arms into stiff T-pose statues).
   if (["happy", "love", "wink", "joking", "teasing"].includes(mood)) {
-    pose.rightUpperArm = [0, -0.25, -0.25];
-    pose.rightLowerArm = [0, -1.25, -0.45];
-    pose.rightHand = [0.15, 0.15, wave * 0.25];
-    pose.head = [0.04, 0.08, -0.09];
+    pose.chest[0] -= 0.035;
+    pose.chest[2] += Math.sin(t * 1.1) * 0.016;
+    pose.head[0] -= 0.025;
+    pose.head[2] +=
+      (mood === "teasing" ? -0.09 : 0.075) + Math.sin(t * 0.9) * 0.02;
+    pose.leftShoulder[2] -= 0.02;
+    pose.rightShoulder[2] += 0.02;
+    pose.leftLowerArm = [0.06, -0.44, 0.1];
+    pose.rightLowerArm = [0.06, 0.44, -0.1];
+  } else if (["excited", "celebrating", "proud"].includes(mood)) {
+    const bounce =
+      mood === "proud" ? 0.01 : Math.abs(Math.sin(t * 2.8)) * 0.022;
+    pose.chest[0] -= 0.055;
+    pose.chest[2] += Math.sin(t * 2.1) * 0.022;
+    pose.head[0] -= 0.05 + bounce;
+    pose.head[2] += Math.sin(t * 1.6) * 0.04;
+    pose.leftUpperArm = [-0.08, -0.14, -1.14];
+    pose.rightUpperArm = [-0.08, 0.14, 1.14];
+    pose.leftLowerArm = [0.12, -0.78, 0.16];
+    pose.rightLowerArm = [0.12, 0.78, -0.16];
   } else if (["angry", "determined"].includes(mood)) {
-    pose.leftUpperArm = [0.25, 0.1, -0.85];
-    pose.rightUpperArm = [0.25, -0.1, 0.85];
-    pose.leftLowerArm = [0, 1.3, 0.2];
-    pose.rightLowerArm = [0, -1.3, -0.2];
-    pose.chest = [0.08, Math.sin(t * 2) * 0.025, 0];
-    pose.head = [0.12, 0, 0];
+    pose.chest[0] += 0.045;
+    pose.head[0] += 0.075;
+    pose.leftShoulder[2] -= 0.045;
+    pose.rightShoulder[2] += 0.045;
+    pose.leftUpperArm = [0.12, -0.18, -1.2];
+    pose.rightUpperArm = [0.12, 0.18, 1.2];
+    pose.leftLowerArm = [0.08, -0.55, 0.14];
+    pose.rightLowerArm = [0.08, 0.55, -0.14];
   } else if (["sad", "crying", "concerned"].includes(mood)) {
-    pose.head = [0.23, -0.08, 0.1];
-    pose.spine = [0.1, 0, 0];
-    pose.leftUpperArm = [0.15, 0.15, -1.25];
-    pose.rightUpperArm = [0.15, -0.15, 1.25];
-  } else if (["surprised", "excited", "celebrating"].includes(mood)) {
-    pose.leftUpperArm = [-0.1, 0.15, -0.2];
-    pose.rightUpperArm = [-0.1, -0.15, 0.2];
-    pose.leftLowerArm = [0, 1.3, 0.4];
-    pose.rightLowerArm = [0, -1.3, -0.4];
-    pose.head = [-0.1, 0, 0];
-    pose.chest = [-0.04, 0, wave * 0.025];
-  } else if (
-    ["curious", "confused", "thinking", "listening", "shy"].includes(mood)
-  ) {
-    pose.head = [0.06, -0.08, 0.16];
-    pose.rightUpperArm = [0.1, -0.35, 0.65];
-    pose.rightLowerArm = [0, -1.65, -0.5];
-    pose.rightHand = [0.15, 0, -0.25];
-  }
-  if (mood === "bored") {
-    pose.head = [0.13, 0.18, 0.12];
-    pose.chest = [0.06, 0, 0];
-    pose.rightHand = [0, 0, Math.sin(t * 0.8) * 0.08];
-  }
-  if (mood === "nervous") {
-    pose.head = [0.09, Math.sin(t * 1.3) * 0.12, 0];
-    pose.leftLowerArm = [0, -1.15, 0.15];
-    pose.rightLowerArm = [0, 1.15, -0.15];
-    pose.leftHand = [0, 0.12, Math.sin(t * 7) * 0.05];
-    pose.rightHand = [0, -0.12, -Math.sin(t * 7) * 0.05];
-  }
-  if (mood === "relieved") {
-    pose.head = [0.1, 0, 0];
-    pose.chest = [-0.04 + Math.sin(t * 0.8) * 0.025, 0, 0];
-    pose.leftUpperArm = [0, 0, -1.5];
-    pose.rightUpperArm = [0, 0, 1.5];
-  }
-  if (mood === "embarrassed") {
-    pose.head = [0.18, -0.22, -0.08];
-    pose.rightUpperArm = [-0.1, 0.2, 0.7];
-    pose.rightLowerArm = [0, 1.65, -0.2];
-    pose.rightHand = [0.15, 0, 0.15];
-  }
-  // Individual reactions layer over the base pose; never substitute a head icon.
-  if (mood === "crying") {
-    pose.head = [0.25 + Math.sin(t * 7) * 0.025, 0, Math.sin(t * 3) * 0.035];
-    pose.chest = [0.12 + Math.sin(t * 8) * 0.018, 0, 0];
-    pose.rightUpperArm = [-0.2, 0.35, 0.55];
-    pose.rightLowerArm = [0, 1.8, -0.3];
-    pose.rightHand = [0.12, 0, Math.sin(t * 2.4) * 0.12];
+    const sigh = Math.sin(t * 0.9) * 0.012;
+    pose.spine[0] += 0.065;
+    pose.chest[0] += 0.04 + sigh;
+    pose.head[0] += 0.16 + (mood === "crying" ? Math.sin(t * 4.5) * 0.014 : 0);
+    pose.head[2] += 0.06;
+    pose.leftShoulder[2] += 0.035;
+    pose.rightShoulder[2] -= 0.035;
+    pose.leftUpperArm = [0.12, -0.08, -1.33];
+    pose.rightUpperArm = [0.12, 0.08, 1.33];
+    pose.leftLowerArm = [0.08, -0.42, 0.1];
+    pose.rightLowerArm = [0.08, 0.42, -0.1];
+  } else if (["curious", "confused", "thinking", "listening"].includes(mood)) {
+    pose.chest[0] -= 0.025;
+    pose.head[0] += mood === "thinking" ? -0.035 : 0.02;
+    pose.head[1] += mood === "thinking" ? 0.11 : Math.sin(t * 0.5) * 0.05;
+    pose.head[2] +=
+      (mood === "confused" ? 0.15 : 0.11) + Math.sin(t * 0.7) * 0.02;
+    pose.rightLowerArm = [0.08, mood === "thinking" ? 0.72 : 0.36, -0.12];
+  } else if (["shy", "embarrassed", "nervous"].includes(mood)) {
+    pose.spine[0] += 0.03;
+    pose.head[0] += 0.13;
+    pose.head[1] += mood === "nervous" ? Math.sin(t * 1.4) * 0.08 : -0.12;
+    pose.head[2] -= 0.08;
+    pose.leftShoulder[2] += 0.03;
+    pose.rightShoulder[2] -= 0.03;
+    pose.leftUpperArm = [0.14, -0.16, -1.31];
+    pose.rightUpperArm = [0.14, 0.16, 1.31];
+    pose.leftLowerArm = [0.1, -0.64, 0.14];
+    pose.rightLowerArm = [0.1, 0.64, -0.14];
+  } else if (mood === "surprised") {
+    pose.chest[0] -= 0.05;
+    pose.head[0] -= 0.08;
+    pose.leftUpperArm = [-0.08, -0.12, -1.16];
+    pose.rightUpperArm = [-0.08, 0.12, 1.16];
+    pose.leftLowerArm = [0.1, -0.68, 0.16];
+    pose.rightLowerArm = [0.1, 0.68, -0.16];
+  } else if (mood === "bored") {
+    pose.spine[0] += 0.04;
+    pose.head[0] += 0.09;
+    pose.head[2] += 0.08;
+  } else if (mood === "relieved") {
+    pose.chest[0] -= 0.025 + Math.sin(t * 0.7) * 0.015;
+    pose.head[0] += 0.05;
   } else if (mood === "sleeping") {
-    pose.head = [0.2 + Math.sin(t * 0.7) * 0.07, 0, 0.16];
-    pose.chest = [Math.sin(t * 1.1) * 0.025, 0, 0];
-  } else if (mood === "concerned") {
-    pose.head = [0.1, Math.sin(t * 0.9) * 0.07, -0.08];
-    pose.rightUpperArm = [-0.05, 0.2, 0.8];
-    pose.rightLowerArm = [0, 1.4, -0.25];
-  } else if (mood === "love") {
-    pose.leftUpperArm = [-0.1, -0.25, -0.65];
-    pose.rightUpperArm = [-0.1, 0.25, 0.65];
-    pose.leftLowerArm = [0, -1.5, 0.25];
-    pose.rightLowerArm = [0, 1.5, -0.25];
-    pose.head = [0.08, 0, Math.sin(t * 1.2) * 0.07];
-  } else if (mood === "shy") {
-    pose.head = [0.22, -0.16, -0.12];
-    pose.leftUpperArm = [0, -0.15, -1.1];
-    pose.rightUpperArm = [0, 0.15, 1.1];
-    pose.leftLowerArm = [0, -0.9, 0.1];
-    pose.rightLowerArm = [0, 0.9, -0.1];
-  } else if (mood === "thinking") {
-    pose.head = [0.04, 0.2, -0.1];
-    pose.rightHand = [0.15, 0, Math.sin(t * 1.5) * 0.04];
-  } else if (mood === "confused") {
-    pose.head = [0.05, Math.sin(t * 1.5) * 0.15, 0.23];
-    pose.leftUpperArm = [0, -0.15, -0.8];
-    pose.leftLowerArm = [0, -1, 0.4];
-  } else if (mood === "determined") {
-    pose.head = [-0.03, 0, 0];
-    pose.chest = [-0.06, 0, 0];
-    pose.leftUpperArm = [0, 0, -1.1];
-    pose.rightUpperArm = [0, 0, 1.1];
-  } else if (mood === "excited") {
-    pose.chest = [-0.04, 0, Math.sin(t * 5) * 0.045];
-    pose.leftHand = [0, 0, Math.sin(t * 7) * 0.15];
-    pose.rightHand = [0, 0, -Math.sin(t * 7) * 0.15];
-  } else if (mood === "celebrating") {
-    pose.leftUpperArm = [0, 0, -0.1];
-    pose.rightUpperArm = [0, 0, 0.1];
-    pose.leftLowerArm = [0, -0.6, 0.8];
-    pose.rightLowerArm = [0, 0.6, -0.8];
-    pose.chest = [0, Math.sin(t * 2) * 0.12, 0];
-  } else if (mood === "joking") {
-    pose.chest = [Math.sin(t * 5) * 0.035, 0, 0.04];
-    pose.head = [-0.08, 0, 0.08];
-  } else if (mood === "teasing") {
-    pose.head = [0, 0.17, -0.15];
-    pose.rightHand = [0, 0, Math.sin(t * 4) * 0.2];
-  } else if (mood === "proud") {
-    pose.head = [-0.12, 0.1, 0];
-    pose.chest = [-0.05, 0, 0];
-    pose.leftUpperArm = [0.15, -0.15, -0.9];
-    pose.leftLowerArm = [0, -1.3, 0.2];
+    pose.head[0] += 0.18 + Math.sin(t * 0.65) * 0.04;
+    pose.head[2] += 0.12;
   }
+
+  // Kyndred-style co-speech conversational life: smooth phrase-driven nods, lean-in,
+  // and gentle asymmetric waist-to-chest hand gestures synced to speech amplitude.
+  if (speaking && ["idle", "sit"].includes(state.body)) {
+    const speakWaveA = Math.sin(t * 1.9);
+    const speakWaveB = Math.sin(t * 1.15 + 1.4);
+    const phraseEmphasis = 0.3 + 0.7 * energy;
+    const warmLift = energy;
+
+    // Gentle forward engagement + subtle rhythmic head nod & tilt.
+    pose.chest[0] -= 0.025 * phraseEmphasis;
+    pose.chest[1] += speakWaveB * 0.028 * phraseEmphasis;
+    pose.chest[2] += Math.sin(t * 0.9) * 0.014;
+    pose.neck[0] += speakWaveA * 0.025 * warmLift;
+    pose.head[0] += (Math.sin(t * 2.4) * 0.055 - 0.02) * warmLift;
+    pose.head[1] += speakWaveB * 0.055 * phraseEmphasis;
+    pose.head[2] += Math.sin(t * 1.35 + 0.5) * 0.05 * phraseEmphasis;
+
+    // Fluid natural conversational forearms & palms (stay comfortably below shoulder height).
+    const rightActive = Math.max(0, 0.5 + 0.5 * Math.sin(t * 1.3));
+    const leftActive = Math.max(0, 0.5 + 0.5 * Math.sin(t * 1.05 + 2.2));
+    const rAmt = warmLift * (0.45 + 0.55 * rightActive);
+    const lAmt = warmLift * (0.35 + 0.5 * leftActive);
+    pose.rightUpperArm[0] -= 0.22 * rAmt;
+    pose.rightUpperArm[2] -= 0.16 * rAmt;
+    pose.rightLowerArm[0] += 0.14 * rAmt;
+    pose.rightLowerArm[1] += 0.62 * rAmt;
+    pose.rightLowerArm[2] -= 0.12 * rAmt;
+    pose.rightHand[0] += Math.sin(t * 2.3) * 0.08 * rAmt;
+    pose.rightHand[2] += Math.cos(t * 1.9) * 0.09 * rAmt;
+
+    pose.leftUpperArm[0] -= 0.18 * lAmt;
+    pose.leftUpperArm[2] += 0.12 * lAmt;
+    pose.leftLowerArm[0] += 0.1 * lAmt;
+    pose.leftLowerArm[1] -= 0.48 * lAmt;
+    pose.leftLowerArm[2] += 0.1 * lAmt;
+    pose.leftHand[0] += Math.sin(t * 2.1 + 1.0) * 0.06 * lAmt;
+    pose.leftHand[2] -= Math.cos(t * 1.7 + 0.8) * 0.07 * lAmt;
+  }
+
   if (state.body === "walk" || state.body === "run") {
     const stride = Math.sin(t * (state.body === "run" ? 9 : 6));
     pose.leftUpperLeg = [stride * (state.body === "run" ? 0.65 : 0.42), 0, 0];
@@ -278,23 +303,6 @@ export function animateVrm(
       }
     }
   }
-  if (
-    state.activity === "speaking" &&
-    !reduced &&
-    !dragging &&
-    ["idle", "sit"].includes(state.body)
-  ) {
-    const amplitude = THREE.MathUtils.clamp(state.mouth, 0, 1);
-    const beat = amplitude * (0.5 + 0.5 * Math.sin(t * 4.3));
-    pose.head[0] += Math.sin(t * 4.3) * amplitude * 0.055;
-    pose.chest[1] += Math.sin(t * 1.7) * amplitude * 0.025;
-    if (!gesture || Date.now() - gesture.started >= gesture.duration * 1000) {
-      pose.rightLowerArm[1] += beat * 0.18;
-      pose.leftLowerArm[1] -= (amplitude - beat) * 0.12;
-      pose.rightHand[2] += Math.sin(t * 3.1) * amplitude * 0.075;
-      pose.leftHand[2] -= Math.sin(t * 2.7) * amplitude * 0.05;
-    }
-  }
   if (dragging) {
     pose.hips = [0, 0, 0];
     const swing = Math.sin(t * 4) * 0.12;
@@ -376,13 +384,28 @@ export function animateVrm(
       pose[`${side}ThumbDistal`] = [0, 0, direction * (fist ? 0.35 : 0.08)];
     }
   }
-  const alpha = 1 - Math.exp(-10 * delta),
+  const alphaBody = 1 - Math.exp(-5.2 * delta),
+    alphaHead = 1 - Math.exp(-7.0 * delta),
+    alphaDetail = 1 - Math.exp(-9.0 * delta),
     q = new THREE.Quaternion(),
     e = new THREE.Euler();
   for (const [name, angles] of Object.entries(pose)) {
     const bone = vrm.humanoid.getNormalizedBoneNode(name as VRMHumanBoneName);
-    if (bone) bone.quaternion.slerp(q.setFromEuler(e.set(...angles)), alpha);
+    if (!bone) continue;
+    const alpha =
+      name === "head" || name === "neck"
+        ? alphaHead
+        : name.includes("Hand") ||
+            name.includes("Index") ||
+            name.includes("Middle") ||
+            name.includes("Ring") ||
+            name.includes("Little") ||
+            name.includes("Thumb")
+          ? alphaDetail
+          : alphaBody;
+    bone.quaternion.slerp(q.setFromEuler(e.set(...angles)), alpha);
   }
+  const alpha = alphaBody;
   const hips = vrm.humanoid.getNormalizedBoneNode("hips");
   if (hips) {
     if (!origins.has(vrm)) origins.set(vrm, hips.position.clone());

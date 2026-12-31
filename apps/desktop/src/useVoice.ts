@@ -612,8 +612,23 @@ export function useVoice(
       publishPet(emotion, text, 0);
     }
   }
-  async function speak(text: string, volume: number, emotion: Mood = "happy") {
-    if (!isNative) return;
+  async function speak(
+    text: string,
+    volume: number,
+    emotion: Mood = "happy",
+    onStart?: () => void,
+  ) {
+    let notified = false;
+    const notifyStart = () => {
+      if (!notified) {
+        notified = true;
+        onStart?.();
+      }
+    };
+    if (!isNative) {
+      notifyStart();
+      return;
+    }
     await stop();
     // Standalone VRM imports carry no voice identity; never borrow another character's voice.
     const voiceTicket = generation.current;
@@ -622,11 +637,13 @@ export function useVoice(
       const pack = await packInfo(preferences.activePackId);
       if (voiceTicket !== generation.current) return;
       if (pack?.manifest.voice.kind !== "prompt") {
+        notifyStart();
         onMood(emotion);
         publishPet(emotion, text, 0);
         return;
       }
       if (!cloud && preferences.voiceProvider !== "qwen") {
+        notifyStart();
         onError(
           "This character uses a server voice prompt. Choose Gemini in Voice & input.",
         );
@@ -634,6 +651,7 @@ export function useVoice(
       }
       packVoicePrompt.current = pack.manifest.voice.prompt;
     } else if (preferences.renderer === "custom-vrm") {
+      notifyStart();
       onMood(emotion);
       publishPet(emotion, text, 0);
       return;
@@ -677,6 +695,7 @@ export function useVoice(
           });
           phrases.current.push(node);
           node.start(audio.currentTime + 0.02);
+          notifyStart();
           if (options.measureTurn) markTurn("turn.first_audio");
           setSpeaking(true);
           setPreparing(false);
@@ -707,6 +726,7 @@ export function useVoice(
           return;
         } catch (neuralErr) {
           if (ticket !== generation.current) return;
+          notifyStart();
           onError(
             `Neural voice unavailable (${String(neuralErr)}). Falling back to local voice.`,
           );
@@ -714,6 +734,7 @@ export function useVoice(
           throw neuralErr;
         }
       }
+      notifyStart();
       if (
         preferences.voiceProvider === "local" ||
         preferences.voiceProvider === "qwen" ||
@@ -750,6 +771,7 @@ export function useVoice(
         }
       }
     } catch (e) {
+      notifyStart();
       if (ticket === generation.current) {
         for (const node of phrases.current) {
           try {

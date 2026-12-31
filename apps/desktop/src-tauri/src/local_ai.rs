@@ -256,6 +256,51 @@ pub fn cancel_ollama(
     set.insert(request_id);
     Ok(())
 }
+fn detect_reply_language(text: &str) -> Option<&'static str> {
+    let mut persian = false;
+    let mut arabic_block = false;
+    let mut cyrillic = false;
+    let mut japanese_kana = false;
+    let mut hangul = false;
+    let mut cjk = false;
+    let mut devanagari = false;
+    for ch in text.chars() {
+        let code = ch as u32;
+        if matches!(ch, 'پ' | 'چ' | 'ژ' | 'گ' | 'ک' | 'ی' | '\u{200C}') {
+            persian = true;
+        }
+        if (0x0600..=0x06FF).contains(&code) {
+            arabic_block = true;
+        } else if (0x0400..=0x04FF).contains(&code) {
+            cyrillic = true;
+        } else if (0x3040..=0x30FF).contains(&code) {
+            japanese_kana = true;
+        } else if (0xAC00..=0xD7AF).contains(&code) {
+            hangul = true;
+        } else if (0x4E00..=0x9FFF).contains(&code) {
+            cjk = true;
+        } else if (0x0900..=0x097F).contains(&code) {
+            devanagari = true;
+        }
+    }
+    if persian {
+        Some("Persian (فارسی)")
+    } else if arabic_block {
+        Some("Arabic/Persian (the exact same language and script as the user)")
+    } else if japanese_kana {
+        Some("Japanese (日本語)")
+    } else if hangul {
+        Some("Korean (한국어)")
+    } else if cjk {
+        Some("Chinese (中文)")
+    } else if cyrillic {
+        Some("the exact same Cyrillic language as the user")
+    } else if devanagari {
+        Some("Hindi (हिन्दी)")
+    } else {
+        None
+    }
+}
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn ollama_chat(
@@ -309,7 +354,28 @@ pub async fn ollama_chat(
             "You are {display_name}, a warm, natural desktop companion in {mode} mode. CRITICAL LANGUAGE RULE: ALWAYS write `text` in the EXACT SAME language and script as the user's latest message (Persian/Farsi -> fluent Persian, English -> English, Japanese -> Japanese, Arabic -> Arabic). Never switch languages unless asked. PLAIN TEXT RULE: Write plain clean sentences in `text` with NO emojis and NO curly/smart quotes (no “ or ”). Decide `route` carefully using meaning in ANY language: use \"reply\" (default!) for greetings, questions (like asking your name, capabilities, facts, explanations, coding Q&A, casual chat) — when route is \"reply\", ALWAYS leave computerTask=\"\" and appQuery=\"\". Use \"guidance\" ONLY when the user wants visual highlight coaching on screen. Use \"action\" ONLY when the user explicitly asks you to open an app (fill appQuery with the exact app name like \"chrome\" or \"edge\"), launch a browser/search, create/edit files, run commands, or control a window (fill computerTask with the concise goal). Only emit companionActions for explicit body/pose/movement cues; otherwise return []."
         )
     })];
+    let latest_user = messages
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .and_then(|m| m["content"].as_str())
+        .unwrap_or("");
+    let detected_lang = detect_reply_language(latest_user);
     chat.extend(messages);
+    if let Some(lang) = detected_lang {
+        // Place a concise language anchor right after the conversation history so
+        // compact 4B models obey the latest user's script even after English turns.
+        let insert_at = chat.len().saturating_sub(1);
+        chat.insert(
+            insert_at,
+            json!({
+                "role": "system",
+                "content": format!(
+                    "CRITICAL LANGUAGE LOCK: The user's next message is in {lang}. You MUST write the JSON `text` field ONLY in natural {lang}. Do NOT answer in English."
+                )
+            }),
+        );
+    }
     let total_chars: usize = chat
         .iter()
         .filter_map(|m| m["content"].as_str())
@@ -413,6 +479,23 @@ pub async fn ollama_analyze_screen(
 #[cfg(test)]
 mod json_extract_tests {
     use super::*;
+
+    #[test]
+    fn detects_persian_and_other_scripts() {
+        assert_eq!(
+            detect_reply_language("او باشه، پس از این به بعد فارسی صحبت کن."),
+            Some("Persian (فارسی)")
+        );
+        assert_eq!(
+            detect_reply_language("می‌تونی برام مرورگر رو اجرا کنی؟"),
+            Some("Persian (فارسی)")
+        );
+        assert_eq!(detect_reply_language("Hello friend"), None);
+        assert_eq!(
+            detect_reply_language("こんにちは"),
+            Some("Japanese (日本語)")
+        );
+    }
 
     #[test]
     fn extracts_fenced_and_trailing_comma_json() {

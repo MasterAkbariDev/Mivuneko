@@ -455,58 +455,17 @@ export function CharacterScene({
         );
         vrm.scene.rotation.y += turn * (1 - Math.exp(-8 * delta));
         vrm.update(delta);
-        // Frame expressive hands without clipping; the neutral portrait stays tight.
-        let halfWidth = modelWidth * 0.54;
-        for (const name of ["leftHand", "rightHand"] as const) {
-          const bone = vrm.humanoid.getNormalizedBoneNode(name);
-          if (bone) {
-            const p = bone.getWorldPosition(new THREE.Vector3());
-            halfWidth = Math.max(
-              halfWidth,
-              Math.abs(p.x - modelCenter.x) + modelHeight * 0.035,
-            );
-          }
-        }
-        let floor = modelCenter.y - modelHeight / 2;
-        let ceiling = modelCenter.y + modelHeight / 2;
-        for (const name of [
-          "leftFoot",
-          "rightFoot",
-          "leftToes",
-          "rightToes",
-          "head",
-          "leftHand",
-          "rightHand",
-          "leftIndexDistal",
-          "rightIndexDistal",
-          "leftMiddleDistal",
-          "rightMiddleDistal",
-        ] as const) {
-          const bone = vrm.humanoid.getNormalizedBoneNode(name);
-          if (bone) {
-            const p = bone.getWorldPosition(new THREE.Vector3());
-            halfWidth = Math.max(
-              halfWidth,
-              Math.abs(p.x - modelCenter.x) + modelHeight * 0.08,
-            );
-            floor = Math.min(floor, p.y - modelHeight * 0.07);
-            ceiling = Math.max(ceiling, p.y + modelHeight * 0.07);
-          }
-        }
-        const framedHeight = Math.max(
-          modelHeight * 1.12,
-          (ceiling - floor) * 1.1,
-        );
-        const postureCenter = (floor + ceiling) / 2;
+        // Keep framing distance fixed from resting model proportions so breathing,
+        // speaking, and hand gestures never zoom or pump the character's scale.
+        const fixedHeight = modelHeight * 1.18;
+        const fixedWidth = modelWidth * 0.78;
         const distance =
-          Math.max(framedHeight, (2 * halfWidth) / camera.aspect) /
+          Math.max(fixedHeight, (2 * fixedWidth) / camera.aspect) /
           (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
         camera.zoom = Math.max(0.01, Math.min(1e12, zoomRef.current));
         camera.updateProjectionMatrix();
         const viewHeight =
-          (2 *
-            camera.position.z *
-            Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) /
+          (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) /
           camera.zoom;
         const focus =
           vrm.humanoid
@@ -514,21 +473,23 @@ export function CharacterScene({
             ?.getWorldPosition(new THREE.Vector3())
             .add(new THREE.Vector3(0, modelHeight * 0.045, 0)) ?? modelCenter;
         const blend = 1 - 1 / camera.zoom;
+        const bodyCenterY =
+          modelCenter.y +
+          (s.body === "lie" && !dragRef.current
+            ? -modelHeight * 0.25
+            : s.body === "sit" && !dragRef.current
+              ? -modelHeight * 0.14
+              : 0);
         const targetY =
-          THREE.MathUtils.lerp(postureCenter, focus.y, blend) +
+          THREE.MathUtils.lerp(bodyCenterY, focus.y, blend) +
           panRef.current.y * viewHeight;
         const targetX =
           THREE.MathUtils.lerp(modelCenter.x, focus.x, blend) +
           panRef.current.x * viewHeight * camera.aspect;
         camera.position.x = targetX;
         camera.position.y = targetY;
+        camera.position.z = distance;
         camera.lookAt(targetX, targetY, modelCenter.z);
-        // Expand immediately so a newly raised hand cannot cross the viewport.
-        // Only easing back toward a tighter portrait is safe to interpolate.
-        camera.position.z =
-          distance > camera.position.z
-            ? distance
-            : THREE.MathUtils.damp(camera.position.z, distance, 8, delta);
       }
       const effectKind = vrmEffect(s.expression);
       effect.visible = !!vrm && effectsRef.current && !!textures[effectKind];
