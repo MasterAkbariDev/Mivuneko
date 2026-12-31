@@ -6,7 +6,11 @@ import {
   sanitizeFace,
   sampleGesturePose,
 } from "../../packages/shared-schemas/procedural-gesture.ts";
-import { parseCompanionActions } from "../../packages/shared-schemas/pet-actions.ts";
+import {
+  parseCompanionActions,
+  safeParseCompanionActions,
+} from "../../packages/shared-schemas/pet-actions.ts";
+import { parseAgentReply } from "../../packages/shared-schemas/agent.ts";
 import { takeCompletedSentences } from "../../packages/shared-schemas/sentence-stream.ts";
 
 test("free-form bone and morph inputs clamp to safe anatomical bounds", () => {
@@ -123,4 +127,28 @@ test("parseCompanionActions normalizes harmless expression and verb aliases", ()
     gait: "walk",
     destination: "left",
   });
+});
+
+test("safeParseCompanionActions drops bad items and parseAgentReply honors route=reply and collapses emoji loops", () => {
+  const safe = safeParseCompanionActions([
+    { kind: "totally_unknown_thing" },
+    { kind: "expression", expression: "happy" },
+  ]);
+  assert.deepEqual(safe, [{ kind: "expression", expression: "happy" }]);
+
+  const reply = parseAgentReply(
+    JSON.stringify({
+      route: "reply",
+      computerTask: "should be ignored",
+      appQuery: "Browser",
+      companionActions: [{ kind: "weird_custom" }],
+      emotion: "happy",
+      text: "سلام! اسم من میو هست." + " 🎨”".repeat(20),
+    }),
+  );
+  assert.equal(reply.computerTask, undefined);
+  assert.equal(reply.appQuery, undefined);
+  assert.deepEqual(reply.companionActions, []);
+  assert.ok(reply.text.startsWith("سلام! اسم من میو هست."));
+  assert.ok(reply.text.length < 40);
 });

@@ -1,5 +1,12 @@
-import { parseCompanionActions } from "./pet-actions.ts";
+import { safeParseCompanionActions } from "./pet-actions.ts";
 import type { AgentReply, Mood } from "./index.ts";
+function cleanRepeatedTokens(text: string): string {
+  // Collapse runaway local-model emoji/quote repetition loops (e.g. `” 🎨” 🎨” 🎨...`).
+  return text
+    .replace(/(.{1,6}?)\1{4,}/gu, "$1")
+    .replace(/\s+$/g, "")
+    .trim();
+}
 export function parseAgentReply(raw: string): AgentReply {
   let json: any;
   try {
@@ -7,11 +14,13 @@ export function parseAgentReply(raw: string): AgentReply {
       raw.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, ""),
     );
   } catch {
-    return { text: raw, mood: "idle" };
+    return { text: cleanRepeatedTokens(raw), mood: "idle" };
   }
+  const explicitReply = json?.route === "reply";
   const toolOnly =
     json &&
     typeof json === "object" &&
+    !explicitReply &&
     ((typeof json.computerTask === "string" &&
       json.computerTask.trim() &&
       json.computerTask.length <= 4000) ||
@@ -20,12 +29,13 @@ export function parseAgentReply(raw: string): AgentReply {
         json.appQuery.length <= 200) ||
       (Array.isArray(json.companionActions) &&
         json.companionActions.length > 0));
-  const text =
+  const rawText =
     typeof json?.text === "string"
       ? json.text
       : json?.text === undefined && toolOnly
         ? ""
         : null;
+  const text = rawText !== null ? cleanRepeatedTokens(rawText) : null;
   const moods: Mood[] = [
     "idle",
     "angry",
@@ -61,18 +71,21 @@ export function parseAgentReply(raw: string): AgentReply {
     return {
       text,
       ...(typeof json.computerTask === "string" &&
+      !explicitReply &&
       json.computerTask.trim() &&
       json.computerTask.length <= 4000
         ? { computerTask: json.computerTask.trim() }
         : {}),
       ...(json.companionActions !== undefined
         ? {
-            companionActions: json.appQuery
-              ? []
-              : parseCompanionActions(json.companionActions),
+            companionActions:
+              !explicitReply && json.appQuery
+                ? []
+                : safeParseCompanionActions(json.companionActions),
           }
         : {}),
       ...(typeof json.appQuery === "string" &&
+      !explicitReply &&
       json.appQuery.trim() &&
       json.appQuery.length <= 200
         ? { appQuery: json.appQuery }

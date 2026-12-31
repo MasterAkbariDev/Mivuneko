@@ -460,20 +460,6 @@ export function App() {
     activeUserText.current = priorSteer
       ? `${priorSteer} (updated: ${text})`
       : text;
-    const isPureQuestion = (value: string) => {
-      const q = value.trim().toLowerCase();
-      const actionVerb =
-        /\b(open|launch|create|write|edit|delete|move|rename|run|build|test|install|click|type|scroll|close|minimize|maximize|search for|browse|find me a page|go to|navigate|highlight|guide me|show me where)\b/.test(
-          q,
-        );
-      if (actionVerb) return false;
-      return (
-        q.endsWith("?") ||
-        /^(what|how|why|who|when|where|which|explain|tell me about|describe|define|summarize|compare|difference between)\b/.test(
-          q,
-        )
-      );
-    };
     const userMessageIndex = messageCount.current;
     messageCount.current = userMessageIndex + 1;
     updatePreferences(wakeCompanion(preferences));
@@ -672,8 +658,7 @@ export function App() {
       if (
         (reply.computerTask ||
           (reply.appQuery && preferences.backend !== "offline")) &&
-        (mode === "Assist" || mode === "Autonomous") &&
-        !isPureQuestion(text)
+        (mode === "Assist" || mode === "Autonomous")
       ) {
         if (streamedAnyAudio) void voice.stop();
         setStreaming("");
@@ -978,6 +963,11 @@ export function App() {
       )
         return;
       if (event.key === "Escape") {
+        if (taskRunning || computerTask !== null) {
+          event.preventDefault();
+          shortcutActions.current.stop?.();
+          return;
+        }
         const now = Date.now();
         if (now - lastEscAt.current < 750) {
           lastEscAt.current = 0;
@@ -1321,10 +1311,21 @@ export function App() {
           <div className="workspace">
             <section className="chat">
               <div className="chat-head">
-                <div>
+                <div className="chat-head-identity">
                   <h2>
                     {name} <span className="dot" />
                   </h2>
+                  {(busy || taskRunning || computerTask !== null) && (
+                    <span
+                      className={`header-skill-status ${taskRunning || computerTask !== null ? "is-skill" : ""}`}
+                      role="status"
+                    >
+                      <span className="skill-pulse" aria-hidden="true" />
+                      {taskRunning || computerTask !== null
+                        ? "Using computer skill · Esc to exit"
+                        : "Thinking…"}
+                    </span>
+                  )}
                 </div>
                 <div className="chat-head-tools">
                   <button
@@ -1547,15 +1548,6 @@ export function App() {
                     },
                   }}
                 />
-              )}
-              {(busy || taskRunning) && (
-                <div className="live-steer-pill" role="status">
-                  <span className="steer-dot" aria-hidden="true" />
-                  {taskRunning
-                    ? "Task running · speak or type to steer live"
-                    : "Thinking · speak or type to steer"}
-                  <span className="steer-kbd">Esc × 2 stop</span>
-                </div>
               )}
               <div className="composer-row">
                 {(preferences.backend === "offline" ||

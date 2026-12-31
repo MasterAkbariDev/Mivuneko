@@ -59,14 +59,15 @@ export function GuidanceOverlay() {
       aria-live="polite"
     >
       <div className="skydive-frame-glow" aria-hidden="true" />
+      <div className="skydive-edge-shimmer" aria-hidden="true" />
       <div className="skydive-pill">
         <span className="skydive-pulse" aria-hidden="true" />
-        <strong>{isGuidance ? "Guidance" : "Action"}</strong>
+        <strong>{isGuidance ? "Guiding" : "Mivuneko is active"}</strong>
         <span className="skydive-status">
-          {payload.status || "Watching screen…"}
+          {payload.status || "Using computer skills…"}
         </span>
         <span className="skydive-shortcut">
-          {payload.hint || "Esc × 2 to stop"}
+          {payload.hint || "Esc to exit"}
         </span>
       </div>
       {(payload.callouts ?? []).slice(0, 8).map((c) => {

@@ -196,6 +196,7 @@ export function agentFor(
                           "null",
                       ),
                     ).ollamaModel,
+                    companionName: identity || null,
                   }
                 : backend === "openrouter"
                   ? {

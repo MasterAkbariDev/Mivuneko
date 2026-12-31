@@ -1,4 +1,3 @@
-import { CustomSelect } from "./CustomSelect";
 import { useEffect, useState } from "react";
 import { isNative } from "./broker";
 import { setActiveModelCaps } from "./modelCapabilities";
@@ -183,19 +182,13 @@ export function LocalModels() {
           })}
         </div>
       )}
-      <label className="setting">
-        Ollama model
-        <CustomSelect
-          aria-label="Ollama model"
-          value={p.ollamaModel}
-          onChange={(e) => updatePreferences({ ollamaModel: e.target.value })}
-        >
-          {!models.includes(p.ollamaModel) && <option>{p.ollamaModel}</option>}
-          {models.map((m) => (
-            <option key={m}>{m}</option>
-          ))}
-        </CustomSelect>
-      </label>
+      {details.length === 0 && (
+        <p className="hint">
+          {models.length === 0
+            ? "Start Ollama and click Refresh local models to see your installed models as cards."
+            : `Selected model: ${p.ollamaModel}`}
+        </p>
+      )}
       <div className="local-model-actions">
         <button disabled={!isNative} onClick={() => void refresh()}>
           Refresh local models

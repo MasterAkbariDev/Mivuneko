@@ -174,6 +174,9 @@ export function CharacterVoice({
             })
           }
         >
+          <option value="neural">
+            Expressive neural voice · auto-language (FA/EN/JA/etc.)
+          </option>
           <option value="local">Fast local character voice · CPU</option>
           <option value="qwen">Qwen3-TTS previews · fast local replies</option>
           <option value="gemini">Expressive character voice · Gemini</option>
@@ -277,17 +280,19 @@ export function CharacterVoice({
       <p className="hint">
         Voice:{" "}
         <b>
-          {preferences.voiceProvider === "qwen"
-            ? `${identity.speaker} · expressive local voice`
-            : preferences.voiceProvider === "gemini"
-              ? `${name} · expressive cloud voice`
-              : preferences.voiceProvider === "system"
-                ? "System voice"
-                : own === null
-                  ? "checking…"
-                  : own
-                    ? `${name}'s own voice`
-                    : `character voice not installed`}
+          {preferences.voiceProvider === "neural"
+            ? `${name} · expressive neural voice (auto-language)`
+            : preferences.voiceProvider === "qwen"
+              ? `${identity.speaker} · expressive local voice`
+              : preferences.voiceProvider === "gemini"
+                ? `${name} · expressive cloud voice`
+                : preferences.voiceProvider === "system"
+                  ? "System voice"
+                  : own === null
+                    ? "checking…"
+                    : own
+                      ? `${name}'s own voice`
+                      : `character voice not installed`}
         </b>
         .{" "}
         {preferences.voiceProvider === "qwen"

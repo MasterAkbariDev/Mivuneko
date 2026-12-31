@@ -5,6 +5,7 @@ mod gemini;
 mod global_keys;
 mod local_ai;
 mod local_runtime;
+mod neural_tts;
 mod pet_displays;
 mod rest_surfaces;
 mod screen;
@@ -1278,6 +1279,7 @@ fn main() {
             local_runtime::install_local_runtime,
             local_runtime::local_voice_storage,
             local_runtime::qwen_synthesize,
+            neural_tts::neural_synthesize,
             local_runtime::cancel_local_voice,
             gemini::configure_gemini,
             gemini::gemini_status,

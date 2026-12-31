@@ -645,6 +645,75 @@ export function useVoice(
       prepare();
       const { invoke } = await import("@tauri-apps/api/core");
       if (ticket !== generation.current) return;
+      if (preferences.voiceProvider === "neural") {
+        try {
+          const character =
+            preferences.renderer === "sample-vrm"
+              ? "haru"
+              : preferences.character;
+          const bytes = await invoke<number[]>("neural_synthesize", {
+            text,
+            character,
+            language: preferences.localVoiceLanguage,
+            mood: emotion,
+          });
+          if (ticket !== generation.current) return;
+          const audio = context.current!;
+          await audio.resume();
+          const buffer = await audio.decodeAudioData(
+            new Uint8Array(bytes).buffer,
+          );
+          if (ticket !== generation.current) return;
+          const analyser = audio.createAnalyser(),
+            out = audio.createGain();
+          out.gain.value = volume;
+          analyser.connect(out);
+          out.connect(audio.destination);
+          const node = audio.createBufferSource();
+          node.buffer = buffer;
+          node.connect(analyser);
+          const ended = new Promise<void>((done) => {
+            node.onended = () => done();
+          });
+          phrases.current.push(node);
+          node.start(audio.currentTime + 0.02);
+          if (options.measureTurn) markTurn("turn.first_audio");
+          setSpeaking(true);
+          setPreparing(false);
+          onMood("speaking");
+          const meter = new Float32Array(analyser.fftSize);
+          let shown = 0;
+          const animate = (now: number) => {
+            if (ticket !== generation.current) return;
+            if (now - shown > 60) {
+              analyser.getFloatTimeDomainData(meter);
+              publishPet("speaking", text, rms(meter), emotion);
+              shown = now;
+            }
+            frame.current = requestAnimationFrame(animate);
+          };
+          frame.current = requestAnimationFrame(animate);
+          await ended;
+          analyser.disconnect();
+          out.disconnect();
+          cancelAnimationFrame(frame.current);
+          phrases.current = [];
+          if (ticket === generation.current) {
+            setSpeaking(false);
+            setPreparing(false);
+            onMood(emotion);
+            publishPet(emotion, text, 0);
+          }
+          return;
+        } catch (neuralErr) {
+          if (ticket !== generation.current) return;
+          onError(
+            `Neural voice unavailable (${String(neuralErr)}). Falling back to local voice.`,
+          );
+          if (await speakCharacter(text, volume, emotion, ticket)) return;
+          throw neuralErr;
+        }
+      }
       if (
         preferences.voiceProvider === "local" ||
         preferences.voiceProvider === "qwen" ||

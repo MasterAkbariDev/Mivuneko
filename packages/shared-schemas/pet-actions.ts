@@ -121,3 +121,21 @@ export function parseCompanionActions(value: unknown): CompanionAction[] {
     );
   });
 }
+
+/**
+ * Tolerant item-by-item parser for live LLM outputs so a single unexpected or
+ * misspelled motion cue never aborts an otherwise valid chat reply.
+ */
+export function safeParseCompanionActions(value: unknown): CompanionAction[] {
+  if (!Array.isArray(value)) return [];
+  const valid: CompanionAction[] = [];
+  for (const item of value.slice(0, 8)) {
+    try {
+      const parsed = parseCompanionActions([item]);
+      if (parsed.length) valid.push(parsed[0]);
+    } catch {
+      // Skip unrecognized single action without crashing the turn.
+    }
+  }
+  return valid;
+}

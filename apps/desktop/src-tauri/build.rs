@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "install_local_runtime",
     "local_voice_storage",
     "qwen_synthesize",
+    "neural_synthesize",
     "cancel_local_voice",
     "computer_resolve_page",
     "computer_select_target",

@@ -236,6 +236,7 @@ export function ComputerSession({
       ]);
       setSession("browser");
       setDone(true);
+      await call("overlay_hide").catch(() => {});
       onResult?.(
         page
           ? `I've opened ${page.title} in your browser.`
@@ -338,6 +339,17 @@ export function ComputerSession({
     const ticket = generation.current;
     setBusy(true);
     setWorkLabel("Understanding your request…");
+    void call("overlay_show", {
+      payload: {
+        mode:
+          settings.current.automationMode === "guidance"
+            ? "guidance"
+            : "action",
+        status: "Preparing computer skill…",
+        hint: "Esc to exit",
+        callouts: [],
+      },
+    }).catch(() => {});
     void (preparation.current ??= call<any>("computer_prepare_task", {
       task: initialTask,
       context: workContext(context),
@@ -427,6 +439,7 @@ export function ComputerSession({
       })
       .catch((e) => {
         if (!disposed) {
+          void call("overlay_hide").catch(() => {});
           setError(String(e));
           setBusy(false);
         }

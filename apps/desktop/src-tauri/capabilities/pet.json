@@ -5,6 +5,7 @@
   "permissions": [
     "allow-pet-rest-surfaces",
     "allow-qwen-synthesize",
+    "allow-neural-synthesize",
     "allow-cancel-local-voice",
     "core:default",
     "core:window:allow-show",

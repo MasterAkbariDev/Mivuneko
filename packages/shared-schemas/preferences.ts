@@ -104,7 +104,7 @@ export interface Preferences {
     string,
     { speaker: string; instruction: string; pronunciations: string }
   >;
-  voiceProvider: "local" | "gemini" | "system" | "qwen";
+  voiceProvider: "local" | "neural" | "gemini" | "system" | "qwen";
   localVoiceStyle: LocalVoiceStyle;
   localVoiceLanguage: LocalVoiceLanguage;
   appLaunching: boolean;
@@ -174,7 +174,7 @@ export const defaults: Preferences = {
   micIndicator: true,
   petAlwaysOnTop: true,
   backend: "offline",
-  voiceProvider: "local",
+  voiceProvider: "neural",
   ollamaModel: "qwen3.5:9b",
   openrouterModel: "",
   qwenSpeaker: "Vivian",
@@ -336,11 +336,12 @@ export function parsePreferences(raw: unknown): Preferences {
         ? p.openrouterModel.trim()
         : "",
     voiceProvider:
+      p.voiceProvider === "local" ||
       p.voiceProvider === "qwen" ||
       p.voiceProvider === "gemini" ||
       p.voiceProvider === "system"
         ? p.voiceProvider
-        : "local",
+        : "neural",
     ollamaModel:
       typeof p.ollamaModel === "string" &&
       !p.ollamaModel.includes("://") &&

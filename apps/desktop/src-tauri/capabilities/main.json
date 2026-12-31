@@ -15,6 +15,7 @@
     "allow-install-local-runtime",
     "allow-local-voice-storage",
     "allow-qwen-synthesize",
+    "allow-neural-synthesize",
     "allow-cancel-local-voice",
     "allow-computer-resolve-page",
     "allow-computer-select-target",
